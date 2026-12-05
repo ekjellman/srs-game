@@ -3,6 +3,7 @@ from equipment import Equipment, RARITY
 from effect import Effect, Buff, Debuff
 from plat import nl
 from util import pd
+from events import event
 
 STAT_ORDER = ["Strength", "Intellect", "Speed", "Stamina", "Defense",
               "Magic Defense"]
@@ -243,7 +244,7 @@ class Character(object):
     return self.restore_hp(hp_gained)
 
   def apply_death(self, logs, penalty=True):
-    logs.append("You have been defeated.")
+    logs.append(event("character_defeated", "You have been defeated."))
     self.restore_hp()
     self.restore_sp()
     self.debuffs = []
@@ -252,7 +253,8 @@ class Character(object):
       if self.gold >= 0:
         lost_gold = int((self.gold / 2) * (.8 ** self.traits.get("Merchant Warrior", 0)))
         self.gold -= lost_gold
-        logs.append("You lost {} gold.".format(lost_gold))
+        logs.append(event("gold", "You lost {} gold.".format(lost_gold),
+                          {"amount": -lost_gold}))
       self.buffs = []
 
   def get_effective_stat(self, stat):
@@ -413,14 +415,16 @@ class Character(object):
     self.exp += total_xp_gain
     added_xp = total_xp_gain - exp_gained
     if added_xp:
-      logs.append("You have gained {} XP ({} from buffs).".format(exp_gained, pd(added_xp)))
+      text = "You have gained {} XP ({} from buffs).".format(exp_gained, pd(added_xp))
     else:
-      logs.append("You have gained {} XP.".format(exp_gained))
+      text = "You have gained {} XP.".format(exp_gained)
+    logs.append(event("exp", text, {"amount": total_xp_gain}))
     levels_gained = 0
     while self.exp >= self.next_level_exp():
       self.exp -= self.next_level_exp()
       self.level += 1
-      logs.append("You have reached level {}!".format(self.level))
+      logs.append(event("level_up", "You have reached level {}!".format(self.level),
+                        {"level": self.level}))
       self.level_up(logs)
       levels_gained += 1
     return levels_gained

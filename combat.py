@@ -1,6 +1,10 @@
 # coding=utf-8
 from effect import Effect
 from monster import Monster
+from events import event
+
+def side(combatant):
+  return "monster" if isinstance(combatant, Monster) else "character"
 
 class Combat(object):
   CHARACTER_DEAD = 0
@@ -19,7 +23,7 @@ class Combat(object):
   @classmethod
   def perform_turn(cls, action, info, character, monster, logs):
     # Character action
-    logs.append("-------- Start combat turn")
+    logs.append(event("turn", "-------- Start combat turn"))
     result = cls.perform_action(action, info, character, monster, logs)
     if result == cls.TARGET_DEAD:
       return cls.MONSTER_DEAD
@@ -35,18 +39,21 @@ class Combat(object):
     while next_turn == cls.MONSTER_TURN:
       if Effect.get_combined_impact("Stunned", monster.buffs,
                                     monster.debuffs) > 0:
-        logs.append("{} has been stunned!".format(monster.name))
+        logs.append(event("stunned", "{} has been stunned!".format(monster.name),
+                          {"target": "monster"}))
         return cls.CHARACTER_TURN
       action, info = monster.get_action(character)
       result = cls.perform_action(action, info, monster, character, logs)
       if result == cls.TARGET_DEAD:
         if Effect.get_combined_impact("Immortal", character.buffs,
                                       character.debuffs) > 0:
-          logs.append("You survive due to Last Stand!")
+          logs.append(event("revive", "You survive due to Last Stand!",
+                            {"cause": "Last Stand"}))
           character.current_hp = 1
         elif Effect.get_combined_impact("Auto Life", character.buffs,
                                         character.debuffs) > 0:
-          logs.append("Your Auto Life effect restored your HP.")
+          logs.append(event("revive", "Your Auto Life effect restored your HP.",
+                            {"cause": "Auto Life"}))
           effect = Effect.get_combined_impact("Auto Life", character.buffs,
                                               character.debuffs)
           character.current_hp = 1
@@ -55,7 +62,8 @@ class Combat(object):
           character.buffs = [b for b in character.buffs if b.get_name() != "Auto Life"] # __:opov
         elif Effect.get_combined_impact("Substitute", character.buffs,
                                         character.debuffs) > 0:
-          logs.append("The 地蔵's spirit restored your HP.")
+          logs.append(event("revive", "The 地蔵's spirit restored your HP.",
+                            {"cause": "Substitute"}))
           character.current_hp = character.max_hp
           # TODO: Fix cohesion
           for b in character.buffs:
@@ -66,7 +74,8 @@ class Combat(object):
           if character.game.rng.random() < death_chance:
             return cls.CHARACTER_DEAD
           else:
-            logs.append("Your perseverance saved you from death.")
+            logs.append(event("revive", "Your perseverance saved you from death.",
+                              {"cause": "Perseverance"}))
             character.current_hp = 1
       elif result == cls.ACTOR_ESCAPED:
         return cls.MONSTER_ESCAPED
@@ -111,7 +120,8 @@ class Combat(object):
 
   @classmethod
   def action_skill(cls, info, actor, target, logs):
-    logs.append("{} uses {}.".format(actor.name, info.get_name()))
+    logs.append(event("skill", "{} uses {}.".format(actor.name, info.get_name()),
+                      {"actor": side(actor), "skill": info.get_name()}))
     return info.apply_skill(actor, target, logs)
 
   @classmethod
@@ -119,7 +129,8 @@ class Combat(object):
                     multiplier=None, base_damage=None):
     """Attacks, applies damage, returns True if target dies."""
     assert (multiplier is None) or (base_damage is None)
-    logs.append("{} attacks {}.".format(actor.name, target.name))
+    logs.append(event("attack", "{} attacks {}.".format(actor.name, target.name),
+                      {"actor": side(actor)}))
     damage = base_damage or actor.get_damage()
     damage_type = attack_type or actor.get_damage_type()
     damage = cls.apply_traits(damage, damage_type, actor, target)
@@ -142,11 +153,13 @@ class Combat(object):
     if damage > 9999: damage = 9999
     if Effect.get_combined_impact("Blinded", actor.buffs, actor.debuffs) > 0:
       if actor.game.rng.random() < .5:
-        logs.append("Misses due to Blindness.")
+        logs.append(event("miss", "Misses due to Blindness.",
+                          {"actor": side(actor)}))
         return cls.TARGET_ALIVE
-    color_string = " style=\"color: rgb(255,0,0)\"" if isinstance(actor, Monster) else ""
-    logs.append("{}Hits for {} {} damage.".format(color_string, damage,
-                                                    damage_type))
+    logs.append(event("damage",
+                      "Hits for {} {} damage.".format(damage, damage_type),
+                      {"actor": side(actor), "target": side(target),
+                       "amount": damage, "damage_type": damage_type}))
     return cls.apply_damage(target, damage)
 
   @classmethod
@@ -174,5 +187,5 @@ class Combat(object):
     if result == cls.ACTOR_SUCCEEDED:
       return cls.ACTOR_ESCAPED
     else:
-      logs.append("Your escape was unsuccessful.")
+      logs.append(event("escape_failed", "Your escape was unsuccessful."))
       return cls.ACTOR_FAILED

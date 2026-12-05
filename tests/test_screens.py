@@ -1,3 +1,4 @@
+import json
 import unittest
 
 import ai_player
@@ -5,13 +6,21 @@ import game_state
 
 SEEDS = [12345, 777]
 
+def replay_events(seed):
+    """Replay a seeded AI game, yielding every event it produces."""
+    history = ai_player.play_game(seed).history
+    game = game_state.GameState(seed)
+    for choice in history:
+        for event in game.choose(choice):
+            yield event
+
 def replay_screens(seed):
     """Replay a seeded AI game, yielding the game state before each choice."""
     history = ai_player.play_game(seed).history
     game = game_state.GameState(seed)
     for choice in history:
         yield game
-        game.verification_apply_choice(choice)
+        game.choose(choice)
     yield game
 
 class TestScreens(unittest.TestCase):
@@ -29,6 +38,23 @@ class TestScreens(unittest.TestCase):
                       "COMBAT", "USE_SKILL", "LOOT_EQUIPMENT", "LEVEL_UP",
                       "LEVEL_UP_SKILL", "QUEST", "SUMMIT", "VICTORY"]:
             self.assertIn(state, states)
+
+    def test_events_are_structured(self):
+        kinds = set()
+        for seed in SEEDS:
+            for event in replay_events(seed):
+                self.assertIsInstance(event, dict)
+                self.assertIsInstance(event["type"], str)
+                self.assertIsInstance(event["text"], str)
+                json.dumps(event)
+                kinds.add(event["type"])
+                if event["type"] == "damage":
+                    self.assertIn(event["actor"], ["character", "monster"])
+                    self.assertIsInstance(event["amount"], int)
+        for kind in ["action", "message", "turn", "attack", "damage",
+                     "encounter", "monster_defeated", "gold", "exp",
+                     "level_up", "loot", "floor", "victory"]:
+            self.assertIn(kind, kinds)
 
 if __name__ == "__main__":
     unittest.main()

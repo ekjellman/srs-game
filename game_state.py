@@ -12,6 +12,7 @@ from srs_random import Dice
 from name_generator import NameGenerator
 from plat import nl
 from util import last
+from events import event, as_event
 
 # TODO: Log more. Certainly including victory
 
@@ -177,7 +178,7 @@ class GameState(object):
     new_period = self.time_spent // UPDATE_TIME
     if old_period != new_period:
       self.tower_update_ready = True
-      logs.append("The tower is ready to update.")
+      logs.append(event("tower_update_ready", "The tower is ready to update."))
     self.character.pass_time(amount)
     if self.monster:
       self.monster.pass_time(amount)
@@ -256,15 +257,17 @@ class GameState(object):
       item = self.treasure_queue.pop()
       if isinstance(item, int):
         amount_gained = self.character.gain_gold(item)
-        logs.append("You got {} gold.".format(amount_gained))
+        logs.append(event("gold", "You got {} gold.".format(amount_gained),
+                          {"amount": amount_gained}))
       elif isinstance(item, Equipment):
-        logs.append("You got the following equipment:")
+        logs.append(event("loot", "You got the following equipment:",
+                          {"slot": item.slot, "rarity": item.rarity}))
         logs.append(str(item))
         self.add_state("LOOT_EQUIPMENT")
         self.equipment_choice = item
         break  # Have to give choice to player
       elif item == "Rune":
-        logs.append("You found a corrupted rune!")
+        logs.append(event("rune", "You found a corrupted rune!"))
         self.character.runes += 1
       else:
         assert False
@@ -338,7 +341,8 @@ class GameState(object):
     self.monster = Monster(self, level, boss, self.infinity_dungeon,
                            boss_number, self.rune_level != -1)
     self.add_state("COMBAT")
-    logs.append("You have encountered a monster.")
+    logs.append(event("encounter", "You have encountered a monster.",
+                      {"elite": self.monster.boss}))
 
   def apply_choice_rune_world(self, logs, choice_text):
     if choice_text == "Explore":
@@ -385,7 +389,8 @@ class GameState(object):
       logs.append("You continue the quest...")
       self.add_state("COMBAT")
       self.monster = self.quest.get_monster()
-      logs.append("You have encountered a monster.")
+      logs.append(event("encounter", "You have encountered a monster.",
+                        {"elite": self.monster.boss}))
     elif choice_text == "Rest":
       self.rest(logs)
     elif choice_text == "Item":
@@ -397,7 +402,8 @@ class GameState(object):
     elif choice_text == "Complete Quest":
       logs.append("You have completed the quest.")
       amount_gained = self.character.gain_gold(self.quest.gp_reward)
-      logs.append("You gain {} gold.".format(amount_gained))
+      logs.append(event("gold", "You gain {} gold.".format(amount_gained),
+                        {"amount": amount_gained}))
       levelups = self.character.gain_exp(self.quest.xp_reward, self.floor, logs,
                                          level_adjust=False)
       self.treasure_queue = self.quest.get_treasure()
@@ -427,7 +433,8 @@ class GameState(object):
       return
     self.pass_time(5, logs)
     hp_gained = self.character.rest()
-    logs.append("You rest and regain {} HP.".format(hp_gained))
+    logs.append(event("heal", "You rest and regain {} HP.".format(hp_gained),
+                      {"amount": hp_gained}))
     if enc_chance:
         if self.rng.random() < .2 or self.infinity_dungeon:
             self.start_combat(logs, .1)
@@ -506,7 +513,8 @@ class GameState(object):
         assert self.ascension_encounters > self.ascension_encounters_required
         self.floor += 1
         self.frontier = max(self.frontier, self.floor)
-        logs.append("Congratulations, you have reached floor {}!".format(self.floor))
+        logs.append(event("floor", "Congratulations, you have reached floor {}!".format(self.floor),
+                          {"floor": self.floor}))
         if self.floor < TOWER_LEVELS:
           self.leave_state()
           self.change_state("OUTSIDE")
@@ -595,7 +603,8 @@ class GameState(object):
     factor = DEATH_TIME_FACTOR[state]
     time_lost = self.rng.randint(1, int(3 * self.floor * factor))
     self.pass_time(time_lost, logs)
-    logs.append("You lost {} time units.".format(time_lost))
+    logs.append(event("time_lost", "You lost {} time units.".format(time_lost),
+                      {"amount": time_lost}))
 
   def dungeon_victory_update(self, base_floor):
     if self.infinity_dungeon:
@@ -612,7 +621,8 @@ class GameState(object):
       self.apply_death(logs)
     elif result == Combat.MONSTER_DEAD:
       self.skills_used = set()
-      logs.append("You have defeated {}!".format(self.monster.name))
+      logs.append(event("monster_defeated", "You have defeated {}!".format(self.monster.name),
+                        {"elite": self.monster.boss}))
       levelups = self.character.gain_exp(self.monster.calculate_exp(),
                                          self.monster.level, logs)
       self.treasure_queue = self.monster.get_treasure(self.infinity_dungeon,
@@ -627,7 +637,8 @@ class GameState(object):
         self.stronghold_room += 1
         if self.stronghold_room == 10:
           self.change_state("VICTORY")
-          logs.append("Victory! [{}]".format(self.time_spent))
+          logs.append(event("victory", "Victory! [{}]".format(self.time_spent),
+                            {"time": self.time_spent}))
           return
       if levelups > 0:
         self.levelups = levelups
@@ -656,7 +667,7 @@ class GameState(object):
       if result == Combat.CHARACTER_DEAD:
         self.apply_death(logs)
       elif result == Combat.CHARACTER_ESCAPED:
-        logs.append("You escaped successfully!")
+        logs.append(event("escaped", "You escaped successfully!"))
         self.monster = None
         self.leave_state()
 
@@ -834,37 +845,27 @@ class GameState(object):
     logs.append("It turned into {}.".format(Equipment.materials_string(materials)))
 
   def apply_choice(self, choice):
-    """Apply the given action choice to this gamestate, modifying it."""
-    logs = []
-    current_state = self.current_state()
-    choice_text = self.get_choices()[choice]
-    if choice_text:
-      self.history.append(choice_text)
-    logs.append("Action selected: [{}]".format(choice_text))
-    method_name = "apply_choice_" + current_state.lower()
-    try:
-      method = getattr(GameState, method_name)
-      method(self, logs, choice_text)
-    #except AttributeError as exc:
-    # TODO: Bug here about Error not existing?
-    except Error as exc:
-      print(exc)  # pylint: disable=print-statement
-      logs.append("apply_choice not implemented yet, state: {}".format(current_state))
-    self.last_turn_logs = logs[:]
-    return logs
+    """
+    Apply the given action choice (0-3) to this gamestate, modifying it.
+    Returns the list of events (see the events module) that resulted.
+    """
+    return self.choose(self.get_choices()[choice])
 
-  def verification_apply_choice(self, choice_text):
-    logs = []
-    current_state = self.current_state()
+  def choose(self, choice_text):
+    """
+    Apply the action choice with the given label to this gamestate.
+    Returns the list of events (see the events module) that resulted.
+    """
     choices = self.get_choices()
     if choice_text not in choices:
       raise ValueError("{} not a valid choice (choices: {})".format(choice_text, choices))
-    method_name = "apply_choice_" + current_state.lower()
-    method = getattr(GameState, method_name)
+    logs = [event("action", "Action selected: [{}]".format(choice_text),
+                  {"choice": choice_text})]
     if choice_text:
       self.history.append(choice_text)
-    # TODO: Verify the logs are the same?
+    method = getattr(GameState, "apply_choice_" + self.current_state().lower())
     method(self, logs, choice_text)
+    logs = [as_event(log) for log in logs]
     self.last_turn_logs = logs[:]
     return logs
 
@@ -873,7 +874,7 @@ class GameState(object):
     """Reconstruct a game by applying the given choice texts in order."""
     game = cls(seed)
     for choice_text in history:
-      game.verification_apply_choice(choice_text)
+      game.choose(choice_text)
     return game
 
   def loot_choice_text(self):

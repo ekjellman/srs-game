@@ -278,12 +278,12 @@ def play_game(seed=None):
     if isinstance(choice, list):
       for c in choice:
         if c in choices:
-          logs = game.verification_apply_choice(c)
+          logs = game.choose(c)
           choices = game.get_choices()
           #for log in logs:
             #print log
     else:
-      logs = game.verification_apply_choice(choice)
+      logs = game.choose(choice)
     if game.time_spent - last_reset > 360:
       last_reset += 360
       mysteries = True

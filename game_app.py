@@ -8,6 +8,15 @@ import sys
 import re
 import subprocess
 
+MONSTER_DAMAGE_COLOR = "rgb(255,0,0)"
+
+def log_markup(log):
+  """Return the text of a log event, colored according to its kind."""
+  if log["type"] == "damage" and log["actor"] == "monster":
+    return '<span style="color: {}">{}</span>'.format(MONSTER_DAMAGE_COLOR,
+                                                      log["text"])
+  return log["text"]
+
 # TODO: Change "insufficient payment" and "gold or materials" to give
 #       the actual reason. Possibly snarky if you have neither
 # TODO: Have a confirm screen on levelling up skills
@@ -51,7 +60,7 @@ def write_color_text(rtc, string):
     if string:
       rtc.WriteText(string)
     if color:
-      r, g, b = map(int, re.findall('\d+', color))  # pylint: disable=invalid-name
+      r, g, b = map(int, re.findall(r'\d+', color))  # pylint: disable=invalid-name
       rtc.BeginTextColour((r, g, b))
 
   # Navigate to bottom of area.
@@ -118,12 +127,12 @@ class LastTurnPanel(wx.Panel):
   def update(self, game_state):
     self.text_field.SetValue("")
     for log in game_state.last_turn_logs:
-      if log.startswith("-----"):
+      if log["type"] == "turn":
         continue
-      if log == "\n":
+      if log["text"] == "\n":
         continue
-      write_color_text(self.text_field, str(log))
-      if not (log.endswith("\n")):
+      write_color_text(self.text_field, log_markup(log))
+      if not (log["text"].endswith("\n")):
         write_color_text(self.text_field, "\n")
     #write_color_text(self.text_field, "Energy: {}".format(self.game_state.energy))
 
@@ -259,7 +268,7 @@ class MainWindow(wx.Frame):
     logs = self.game_state.apply_choice(number)
     for log in logs:
       # TODO: We should add more logging to just the file
-      self.log_panel.add_entry(log, self.game_state.time_spent)
+      self.log_panel.add_entry(log_markup(log), self.game_state.time_spent)
     self.update_ui()
 
   def on_exit(self, evt):  # pylint: disable=unused-argument
@@ -281,26 +290,29 @@ def verify_log(filename):
   action_counter = 0
   game_state = None
   # Compiled patterns
-  action = re.compile("Action selected: \[(.*)\]")
-  init = re.compile("Game initialized \[Seed: (\d+)\]")
-  victory = re.compile("Victory! \[(.*)\]")
+  action = re.compile(r"Action selected: \[(.*)\]")
+  init = re.compile(r"Game initialized \[Seed: (\d+)\]")
+  victory = re.compile(r"Victory! \[(.*)\]")
   with open(filename, "r") as log_file:
     for log_line in log_file:
       if "[" not in log_line:
         continue
-      if re.search(action, log_line):
+      m = re.search(action, log_line)
+      if m:
         print("Action found: {}".format(m.group(1)))
         if not game_state:
           raise ValueError("Action found before game initialized")
-        game_state.verification_apply_choice(m.group(1))
+        game_state.choose(m.group(1))
         action_counter += 1
         continue
-      if re.search(init, log_line):
+      m = re.search(init, log_line)
+      if m:
         seed = int(m.group(1))
         print("Game found")
         game_state = GameState(seed)
         continue
-      if re.search(victory, log_line):
+      m = re.search(victory, log_line)
+      if m:
         log_time = int(m.group(1))
         game_state_time = game_state.time_spent
         if log_time != game_state_time:

@@ -73,7 +73,10 @@ class Game:
       return
     logs = self.game_state.apply_choice(number)
     for log in logs:
-      line = time.strftime("%m/%d/%y %H:%M:%S: ", time.localtime()) + str(log)
+      text = log["text"]
+      if log["type"] == "damage" and log["actor"] == "monster":
+        text = "<span style=\"color: rgb(255,0,0)\">" + text + "</span>"
+      line = time.strftime("%m/%d/%y %H:%M:%S: ", time.localtime()) + text
       self.log_panel.innerHTML += nl(line)
       self.log_panel.scrollTop = self.log_panel.scrollHeight
     self.update_ui()

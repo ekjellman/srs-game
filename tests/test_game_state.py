@@ -138,7 +138,7 @@ class TestGameState(unittest.TestCase):
                 else:
                     choices = [x for x in choices if x != ""]
                     choice = python_random.choice(choices)
-            logs = game.verification_apply_choice(choice)
+            logs = game.choose(choice)
 
 if __name__ == '__main__':
     unittest.main()
