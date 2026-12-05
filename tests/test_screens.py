@@ -33,6 +33,12 @@ class TestScreens(unittest.TestCase):
                 self.assertEqual(len(game.get_choices()), 4)
                 game.panel_text()
                 str(game.character)
+                view = game.view()
+                # Must survive a round trip through strict JSON.
+                self.assertEqual(json.loads(json.dumps(view, allow_nan=False)), view)
+                self.assertEqual(view["state"], game.current_state())
+                self.assertEqual([c["label"] for c in view["choices"]],
+                                 game.get_choices())
         # Make sure the games exercised the screens we care most about.
         for state in ["CHAR_CREATE", "TOWN", "SHOP", "OUTSIDE", "TOWER",
                       "COMBAT", "USE_SKILL", "LOOT_EQUIPMENT", "LEVEL_UP",

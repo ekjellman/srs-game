@@ -13,6 +13,7 @@ from name_generator import NameGenerator
 from plat import nl
 from util import last
 from events import event, as_event
+import views
 
 # TODO: Log more. Certainly including victory
 
@@ -876,6 +877,10 @@ class GameState(object):
     for choice_text in history:
       game.choose(choice_text)
     return game
+
+  def view(self):
+    """Return a JSON-ready snapshot of the game for UIs; see views module."""
+    return views.game_view(self)
 
   def loot_choice_text(self):
     slot = self.equipment_choice.slot
