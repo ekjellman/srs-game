@@ -30,7 +30,7 @@ PACKS = {
     "license": "CC0",
     "page": "https://opengameart.org/content/dungeon-crawl-32x32-tiles",
     "zip": "https://opengameart.org/sites/default/files/crawl-tiles%20Oct-5-2010.zip",
-    "prefix": "crawl-tiles Oct-5-2010/dc-mon/",
+    "prefix": "crawl-tiles Oct-5-2010/",
   },
   "isaiah658": {
     "title": "50+ Monsters Pack 2D (v1.0)",
@@ -39,6 +39,14 @@ PACKS = {
     "page": "https://opengameart.org/content/50-monsters-pack-2d",
     "zip": "https://opengameart.org/sites/default/files/50_monsters_pack_2d_version_1.0_0.zip",
     "prefix": "50+ Monsters Pack 2D/Monsters/Normal Colors/",
+  },
+  "js4": {
+    "title": "JS Monster Pack 4 - Ascent",
+    "author": "JosephSeraph",
+    "license": "CC-BY 3.0",
+    "page": "https://opengameart.org/content/js-monster-pack-4-ascent",
+    "zip": "https://opengameart.org/sites/default/files/Battlers.zip",
+    "prefix": "Battlers/",
   },
   "kicas": {
     "title": "kicas enemy pack",
@@ -59,20 +67,20 @@ STYLES = {
   "dcss": {
     "name": "Dungeon Crawl",
     "pack": "dcss",
-    "Strength": ["goblin.png", "gnoll.png", "orc_warrior.png",
-                 "ogre.png", "minotaur.png", "rock_troll.png",
-                 "fire_giant.png", "titan.png"],
-    "Intellect": ["kobold_demonologist.png", "orc_wizard.png",
-                  "necromancer.png", "naga_mage.png", "deep_elf_conjurer.png",
-                  "deep_elf_sorcerer.png", "undead/lich.png",
-                  "undead/ancient_lich.png"],
-    "Speed": ["animals/giant_bat.png", "animals/jackal.png",
-              "animals/wolf.png", "animals/warg.png", "animals/hell_hound.png",
-              "wyvern.png", "griffon.png", "storm_dragon.png"],
-    "Tank": ["animals/snapping_turtle.png", "animals/boulder_beetle.png",
-             "nonliving/clay_golem.png", "nonliving/gargoyle.png",
-             "nonliving/earth_elemental.png", "nonliving/iron_golem.png",
-             "nonliving/crystal_golem.png", "iron_dragon.png"],
+    "Strength": ["dc-mon/goblin.png", "dc-mon/gnoll.png", "dc-mon/orc_warrior.png",
+                 "dc-mon/ogre.png", "dc-mon/minotaur.png", "dc-mon/rock_troll.png",
+                 "dc-mon/fire_giant.png", "dc-mon/titan.png"],
+    "Intellect": ["dc-mon/kobold_demonologist.png", "dc-mon/orc_wizard.png",
+                  "dc-mon/necromancer.png", "dc-mon/naga_mage.png", "dc-mon/deep_elf_conjurer.png",
+                  "dc-mon/deep_elf_sorcerer.png", "dc-mon/undead/lich.png",
+                  "dc-mon/undead/ancient_lich.png"],
+    "Speed": ["dc-mon/animals/giant_bat.png", "dc-mon/animals/jackal.png",
+              "dc-mon/animals/wolf.png", "dc-mon/animals/warg.png", "dc-mon/animals/hell_hound.png",
+              "dc-mon/wyvern.png", "dc-mon/griffon.png", "dc-mon/storm_dragon.png"],
+    "Tank": ["dc-mon/animals/snapping_turtle.png", "dc-mon/animals/boulder_beetle.png",
+             "dc-mon/nonliving/clay_golem.png", "dc-mon/nonliving/gargoyle.png",
+             "dc-mon/nonliving/earth_elemental.png", "dc-mon/nonliving/iron_golem.png",
+             "dc-mon/nonliving/crystal_golem.png", "dc-mon/iron_dragon.png"],
   },
   "isaiah658": {
     "name": "Pocket Monsters",
@@ -91,6 +99,13 @@ BOSSES = {
             "Copse Haunter.png", "Zoetic FOG.png", "Vile Eye.png",
             "Ruin Gazer.png", "Wicked Gourd.png", "Fiend.png"],
 }
+
+# Candidates to swap in for Stronghold bosses, shown in the preview only.
+ALTERNATE_BOSSES = [("js4", "World01_004_WailingPrince.png", "wailing-prince"),
+                    ("js4", "World01_006_Witch.png", "witch")]
+
+# Files some licenses require to accompany the art.
+LICENSE_FILES = [("js4", "Readme.txt", "bosses/alternates/JosephSeraph-Readme.txt")]
 
 def fetch(pack, cache):
   """Return an open ZipFile for the given pack, downloading it if needed."""
@@ -121,6 +136,10 @@ def plan():
   assert len(BOSSES["rooms"]) == STRONGHOLD_ROOMS
   for room, name in enumerate(BOSSES["rooms"], 1):
     yield "bosses/boss{}.png".format(room), BOSSES["pack"], name
+  for pack, name, key in ALTERNATE_BOSSES:
+    yield "bosses/alternates/{}.png".format(key), pack, name
+  for pack, name, dest in LICENSE_FILES:
+    yield dest, pack, name
 
 def write_credits(assets, files):
   lines = ["# Art credits", "",
@@ -168,6 +187,12 @@ def write_preview(assets):
     parts.append("<td><img src='bosses/boss{}.png' height='{}'>"
                  "<div class='key'>boss{}</div></td>".format(
                      room, 192 if room >= 9 else 144, room))
+  parts.append("</tr></table>")
+  parts.append("<h2>Alternate bosses</h2><table><tr>")
+  for pack, _, key in ALTERNATE_BOSSES:
+    parts.append("<td><img src='bosses/alternates/{}.png' height='144'>"
+                 "<div class='key'>{} ({}, {})</div></td>".format(
+                     key, key, PACKS[pack]["author"], PACKS[pack]["license"]))
   parts.append("</tr></table></body></html>")
   with open(os.path.join(assets, "preview.html"), "w") as out:
     out.write("\n".join(parts) + "\n")
@@ -198,7 +223,7 @@ def main():
         assert os.path.exists(os.path.join(assets, "monsters", style, key + ".png")), key
   write_credits(assets, files)
   write_preview(assets)
-  print("Imported {} sprites into {}".format(len(files), assets))
+  print("Imported {} files into {}".format(len(files), assets))
 
 if __name__ == "__main__":
   main()
