@@ -32,7 +32,9 @@ open srs.html
 
 ### Art
 
-Monster art comes from freely licensed [OpenGameArt](https://opengameart.org)
-packs; see [assets/CREDITS.md](assets/CREDITS.md). To change which sprites are
-used, edit the tables in `bin/import-art` and run it. Open
-`assets/preview.html` to compare the available styles.
+Art comes from freely licensed [OpenGameArt](https://opengameart.org) packs;
+see [assets/CREDITS.md](assets/CREDITS.md). To change which art is used, edit
+the tables in `bin/import-art` and run it (it needs [uv](https://docs.astral.sh/uv/),
+which supplies Pillow). Open `assets/preview.html` to see all the art and
+compare the available styles. The game's views name art by key (see
+`views.art_keys`), so UIs can map each key to a file in any style.

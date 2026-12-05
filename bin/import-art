@@ -1,27 +1,48 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.9"
+# dependencies = ["pillow"]
+# ///
 """
-Import monster art from freely licensed OpenGameArt packs into assets/.
+Import art from freely licensed OpenGameArt packs into assets/.
 
-Downloads each pack (cached between runs), copies the selected sprites to
-assets/monsters/<style>/<key>.png and assets/bosses/<key>.png, where <key>
-is a sprite key as produced by monster.sprite_keys(), and writes
-assets/CREDITS.md and assets/preview.html.
+Downloads each pack (cached between runs) and builds the files the game's
+UIs use, named by the art keys in views.art_keys():
 
-To change which sprite plays which role, edit the tables below and rerun.
+  monsters/<style>/<key>.png     regular monsters, one set per style
+  bosses/<key>.png               Stronghold of the Ten
+  icons/<category>/<key>.png     equipment, items, skills, traits, effects
+  shopfronts/<key>.png           storefronts, for drawing the town
+  shopkeepers/<style>/<key>.png  who greets you in each shop
+  heroes/<style>/<key>.png       the player, by starting specialization
+  scenes/<style>/<key>.png       location backdrops
+
+A style may leave out anything but monsters; UIs then fall back to the
+default style (dcss). Also writes assets/CREDITS.md and assets/preview.html.
+
+To change which art plays which role, edit the tables below and rerun.
 
 Usage: bin/import-art [--cache DIR]
 """
 import argparse
 import html
+import io
 import os
+import random
+import re
 import shutil
 import sys
 import urllib.request
 import zipfile
 
+from PIL import Image
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from monster import SPRITE_TYPES, SPRITE_TIERS, STRONGHOLD_ROOMS, sprite_keys
+from monster import SPRITE_TYPES, SPRITE_TIERS, STRONGHOLD_ROOMS
+from views import art_keys
+
+DEFAULT_STYLE = "dcss"
 
 PACKS = {
   "dcss": {
@@ -40,6 +61,14 @@ PACKS = {
     "zip": "https://opengameart.org/sites/default/files/50_monsters_pack_2d_version_1.0_0.zip",
     "prefix": "50+ Monsters Pack 2D/Monsters/Normal Colors/",
   },
+  "isaiah658-pp2": {
+    "title": "isaiah658's Pixel Pack #2 (v2.0)",
+    "author": "isaiah658",
+    "license": "CC0",
+    "page": "https://opengameart.org/content/isaiah658s-pixel-pack-2",
+    "zip": "https://opengameart.org/sites/default/files/version_2.0_isaiah658s_pixel_pack_2.zip",
+    "prefix": "",
+  },
   "js4": {
     "title": "JS Monster Pack 4 - Ascent",
     "author": "JosephSeraph",
@@ -57,6 +86,10 @@ PACKS = {
     "prefix": "enemies/",
   },
 }
+
+###
+# Monsters
+###
 
 # Regular monsters: for each style, the eight tiers of each type, weakest
 # first. Paths are relative to the pack's prefix.
@@ -107,39 +140,377 @@ ALTERNATE_BOSSES = [("js4", "World01_004_WailingPrince.png", "wailing-prince"),
 # Files some licenses require to accompany the art.
 LICENSE_FILES = [("js4", "Readme.txt", "bosses/alternates/JosephSeraph-Readme.txt")]
 
-def fetch(pack, cache):
-  """Return an open ZipFile for the given pack, downloading it if needed."""
-  info = PACKS[pack]
-  path = os.path.join(cache, pack + ".zip")
-  if not os.path.exists(path):
-    print("Downloading " + info["zip"])
-    request = urllib.request.Request(info["zip"],
-                                     headers={"User-Agent": "srs-game"})
-    with urllib.request.urlopen(request) as response, open(path + ".part", "wb") as out:
-      shutil.copyfileobj(response, out)
-    os.rename(path + ".part", path)
-  return zipfile.ZipFile(path)
+###
+# Icons (Dungeon Crawl), by category and art key
+###
 
-def extract(archive, pack, name, destination):
-  with archive.open(PACKS[pack]["prefix"] + name) as source:
-    with open(destination, "wb") as out:
-      shutil.copyfileobj(source, out)
+def by_rarity(*paths):
+  """Five paths, one per rarity (Common to Legendary)."""
+  assert len(paths) == 5
+  return list(paths)
+
+EQUIPMENT_ICONS = {
+  "weapon-physical": by_rarity("item/weapon/dagger.png", "item/weapon/short_sword1.png",
+                               "item/weapon/long_sword1.png", "item/weapon/double_sword.png",
+                               "item/weapon/blessed_blade.png"),
+  "weapon-magic": by_rarity("item/staff/staff00.png", "item/staff/staff02.png",
+                            "item/staff/staff05.png", "item/staff/staff03.png",
+                            "item/staff/staff07.png"),
+  "hat": by_rarity("item/armour/headgear/elven_leather_helm.png",
+                   "item/armour/headgear/helmet1_visored.png",
+                   "item/armour/headgear/helmet2_etched.png",
+                   "item/armour/headgear/helmet4_visor.png",
+                   "item/armour/headgear/helmet3.png"),
+  "shirt": by_rarity("item/armour/leather_armour1.png", "item/armour/ring_mail1.png",
+                     "item/armour/chain_mail1.png", "item/armour/plate_mail1.png",
+                     "item/armour/gold_dragon_armour.png"),
+  # Note: Dungeon Crawl has no leg armor items, so boots stand in for pants.
+  # There are only four kinds; UIs distinguish rarities by color anyway.
+  "pants": by_rarity("item/armour/boots1_brown.png", "item/armour/boots3_stripe.png",
+                     "item/armour/boots4_green.png", "item/armour/boots2_jackboots.png",
+                     "item/armour/boots2_jackboots.png"),
+  "accessory": by_rarity("item/ring/iron.png", "item/ring/copper.png",
+                         "item/ring/silver.png", "item/ring/gold_red.png",
+                         "item/amulet/face1_gold.png"),
+}
+
+ICONS = {
+  "items": {
+    "corrupted-rune": "item/misc/runes/rune_dis.png",
+    "effect-potion": "item/potion/emerald.png",
+    "gold-sack": "item/misc/gold_pile.png",
+    "hp-stone": "item/amulet/stone2_red.png",
+    "health-potion": "item/potion/ruby.png",
+    "inn-food": "item/food/bread_ration.png",
+    "magic-potion": "item/potion/brilliant_blue.png",
+    "material-pack": "item/misc/misc_box.png",
+    "rare-candy": "item/food/lump_of_royal_jelly.png",
+    "sp-stone": "item/amulet/stone3_blue.png",
+    "sacrificial-jizo": "dc-dngn/dngn_granite_statue.png",
+    "stat-stone": "item/misc/misc_stone.png",
+    "teleport-stone": "item/misc/misc_orb.png",
+    "tome": "item/book/glittering.png",
+  },
+  "skills": {
+    "quick-attack": "spells/enchantment/haste.png",
+    "blind": "spells/enchantment/corona.png",
+    "bash": "spells/earth/maxwells_silver_hammer.png",
+    "protection": "spells/ice/ozocubus_armour.png",
+    "heavy-swing": "spells/earth/shatter.png",
+    "last-stand": "spells/necromancy/deaths_door.png",
+    "surge": "spells/enchantment/berserker_rage.png",
+    "concentrate": "spells/enchantment/see_invisible.png",
+    "swiftness": "spells/air/swiftness.png",
+    "bulk-up": "spells/earth/stoneskin.png",
+    "cannibalize": "spells/necromancy/sublimation_of_blood.png",
+    "poisoned-blade": "spells/poison/poison_brand.png",
+    "meditate": "spells/air/levitation.png",
+    "heal": "spells/poison/cure_poison.png",
+    "drain": "spells/necromancy/vampiric_draining.png",
+    "wither": "spells/necromancy/cigotuvis_degeneration.png",
+    "chain-lightning": "spells/air/chain_lightning.png",
+    "final-strike": "spells/conjuration/orb_of_destruction.png",
+    "renew": "spells/necromancy/regeneration.png",
+    "auto-life": "spells/necromancy/borgnjors_revivification.png",
+    "holy-blade": "spells/enchantment/tukimas_vorpal_blade.png",
+  },
+  "traits": {
+    "beefy": "item/weapon/giant_spiked_club.png",
+    "wizardry": "item/staff/staff08.png",
+    "perseverance": "item/amulet/celtic_red.png",
+    "scholar": "item/book/parchment.png",
+    "self-improvement": "spells/transmutation/alter_self.png",
+    "quick-learner": "item/scroll/scroll.png",
+    "merchant-warrior": "item/misc/gold_pile.png",
+    "clarity-of-mind": "item/ring/moonstone.png",
+    "regeneration": "item/amulet/penta_green.png",
+    "stocky": "item/armour/shields/large_shield1.png",
+    "mental-toughness": "item/armour/headgear/wizard_hat1.png",
+    "combobreaker": "spells/enchantment/slow.png",
+    "libra": "spells/divination/detect_creatures.png",
+    "sneaky": "item/armour/cloak2.png",
+  },
+  "effects": {
+    "aura": "item/misc/misc_lamp.png",
+    "auto-life": "spells/necromancy/borgnjors_revivification.png",
+    "blessed": "dc-dngn/altars/dngn_altar_shining_one.png",
+    "blinded": "spells/enchantment/corona.png",
+    "bulk-up": "spells/earth/stoneskin.png",
+    "concentrate": "spells/enchantment/see_invisible.png",
+    "last-stand": "spells/necromancy/deaths_door.png",
+    "lucky": "item/misc/misc_deck_rare.png",
+    "protection": "spells/ice/ozocubus_armour.png",
+    "renew": "spells/necromancy/regeneration.png",
+    "stunned": "spells/enchantment/confuse.png",
+    "substitute": "dc-dngn/dngn_granite_statue.png",
+    "surge": "spells/enchantment/berserker_rage.png",
+    "swiftness": "spells/air/swiftness.png",
+    "well-fed": "item/food/bread_ration.png",
+    "well-rested": "spells/ice/ensorcelled_hibernation.png",
+    "wither": "spells/necromancy/cigotuvis_degeneration.png",
+  },
+  "misc": {
+    "gold": "item/misc/gold_pile.png",
+    "rune": "item/misc/runes/rune_dis.png",
+    "material": "item/misc/misc_crystal.png",
+  },
+}
+
+###
+# Shops and people (Dungeon Crawl)
+###
+
+def shop(sign):
+  """A shop door with the given sign, as Dungeon Crawl draws shops."""
+  return ["dc-dngn/shops/dngn_enter_shop.png", "dc-dngn/shops/shop_{}.png".format(sign)]
+
+SHOPFRONTS = {
+  "alchemist": shop("potions"),
+  "armorer": shop("armour"),
+  "crafthall": shop("general"),
+  "dungeon": ["dc-dngn/gateways/stone_stairs_down.png"],
+  "enchanter": shop("scrolls"),
+  "forge": ["dc-dngn/gateways/dngn_enter_gehenna.png"],
+  "inn": shop("food"),
+  "jeweler": shop("jewellery"),
+  "rare-goods-shop": shop("wands"),
+  "teleport-chamber": ["dc-dngn/gateways/dngn_portal.png"],
+  "temple": ["dc-dngn/altars/dngn_altar_shining_one.png"],
+  "trainer": shop("books"),
+  "weaponsmith": shop("weapon"),
+  "mysterious-trader": ["dc-dngn/shops/dngn_abandoned_shop.png"],
+}
+
+SHOPKEEPERS = {
+  "dcss": {
+    "alchemist": "dc-mon/wizard.png",
+    "armorer": "dc-mon/deep_elf_knight.png",
+    "crafthall": "dc-mon/spriggan/spriggan.png",
+    "dungeon": "dc-mon/vault_guard.png",
+    "enchanter": "dc-mon/deep_elf_mage.png",
+    "forge": "dc-mon/dwarf.png",
+    "inn": "dc-mon/halfling.png",
+    "jeweler": "dc-mon/elf.png",
+    "rare-goods-shop": "dc-mon/naga.png",
+    "teleport-chamber": "dc-mon/holy/ophan.png",
+    "temple": "dc-mon/deep_elf_high_priest.png",
+    "trainer": "dc-mon/deep_elf_blademaster.png",
+    "weaponsmith": "dc-mon/human.png",
+    "mysterious-trader": "dc-mon/boggart.png",
+  },
+}
+
+def doll(*parts):
+  """Paper-doll layers for a hero, back to front."""
+  return ["player/" + part + ".png" for part in parts]
+
+HEROES = {
+  "dcss": {
+    "strength": doll("base/human_m", "boots/middle_brown", "legs/pants_brown",
+                     "body/chainmail", "hair/short_black", "hand1/great_sword"),
+    "stamina": doll("base/human_m", "boots/middle_gray", "legs/leg_armor01",
+                    "body/plate", "head/iron1", "hand1/mace",
+                    "hand2/shield_knight_gray"),
+    "speed": doll("base/human_m", "boots/short_brown", "legs/pants_black",
+                  "body/leather_jacket", "hair/short_black", "hand1/short_sword"),
+    "intellect": doll("base/human_m", "boots/short_purple", "body/robe_blue",
+                      "hair/short_black", "head/wizard_blue", "hand1/staff_mage"),
+  },
+}
+
+###
+# Scenes
+###
+
+# Dungeon Crawl scenes are dioramas: a band of wall over a floor, built from
+# tile families (all files named <family><number>.png), with features laid
+# on top at (column, row) positions.
+DIORAMA_COLUMNS = 15
+DIORAMA_ROWS = 8
+
+DIORAMAS = {
+  "town": {"wall": "dc-dngn/wall/brick_brown", "floor": "dc-dngn/floor/grass/grass",
+           "wall_rows": 2, "torches": [],
+           "features": [("dc-dngn/dngn_sparkling_fountain.png", 7, 4)]},
+  "outside": {"wall": "dc-dngn/wall/stone_brick", "floor": "dc-dngn/floor/grass/grass",
+              "wall_rows": 4, "torches": [5, 9],
+              "features": [("dc-dngn/gateways/dngn_stone_arch.png", 7, 3),
+                           ("dc-dngn/wall/banners/banner1.png", 3, 1),
+                           ("dc-dngn/wall/banners/banner1.png", 11, 1)]},
+  "quest": {"wall": "dc-dngn/wall/tree2_yellow", "floor": "dc-dngn/floor/dirt_full",
+            "wall_rows": 2, "torches": [], "features": []},
+  "tower": {"wall": "dc-dngn/wall/stone_gray", "floor": "dc-dngn/floor/rect_gray",
+            "wall_rows": 3, "torches": [3, 11],
+            "features": [("dc-dngn/gateways/stone_stairs_up.png", 7, 2)]},
+  "dungeon": {"wall": "dc-dngn/wall/brick_dark", "floor": "dc-dngn/floor/pebble_brown",
+              "wall_rows": 3, "torches": [4, 10],
+              "features": [("dc-dngn/gateways/stone_stairs_down.png", 7, 2)]},
+  "infinity-dungeon": {"wall": "dc-dngn/wall/zot_blue", "floor": "dc-dngn/floor/crystal_floor",
+                       "wall_rows": 3, "torches": [],
+                       "features": [("dc-dngn/gateways/dngn_enter_zot_open.png", 7, 2)]},
+  "summit": {"wall": "dc-dngn/wall/marble_wall", "floor": "dc-dngn/floor/ice",
+             "wall_rows": 2, "torches": [],
+             "features": [("dc-dngn/altars/dngn_altar_shining_one.png", 7, 4)]},
+  "stronghold": {"wall": "dc-dngn/wall/vault", "floor": "dc-dngn/floor/tomb",
+                 "wall_rows": 3, "torches": [3, 11],
+                 "features": [("dc-dngn/gate_closed_left.png", 6, 2),
+                              ("dc-dngn/gate_closed_middle.png", 7, 2),
+                              ("dc-dngn/gate_closed_right.png", 8, 2)]},
+  "rune-world": {"wall": "dc-dngn/wall/wall_flesh", "floor": "dc-dngn/floor/floor_nerves",
+                 "wall_rows": 3, "torches": [],
+                 "features": [("dc-dngn/gateways/fleshy_orifice_open.png", 7, 2)]},
+}
+
+def pp2_backdrop(name):
+  return "Battle Backgrounds/Without Textboxes/{}.png".format(name)
+
+SCENES = {
+  "isaiah658": {
+    "pack": "isaiah658-pp2",
+    "town": pp2_backdrop("Plains"),
+    "outside": pp2_backdrop("Forest"),
+    "quest": pp2_backdrop("Plains"),
+    "tower": pp2_backdrop("Underground"),
+    "dungeon": pp2_backdrop("Underground"),
+    "infinity-dungeon": pp2_backdrop("Underwater"),
+    "summit": pp2_backdrop("Snowy"),
+    "stronghold": pp2_backdrop("Desert"),
+    "rune-world": pp2_backdrop("Underwater"),
+  },
+}
+
+###
+# Building
+###
+
+class Pack(object):
+  """A downloaded pack, with helpers for reading its images."""
+
+  def __init__(self, name, cache):
+    self.name = name
+    info = PACKS[name]
+    path = os.path.join(cache, name + ".zip")
+    if not os.path.exists(path):
+      print("Downloading " + info["zip"])
+      request = urllib.request.Request(info["zip"], headers={"User-Agent": "srs-game"})
+      with urllib.request.urlopen(request) as response, open(path + ".part", "wb") as out:
+        shutil.copyfileobj(response, out)
+      os.rename(path + ".part", path)
+    self.archive = zipfile.ZipFile(path)
+    self.prefix = info["prefix"]
+
+  def read(self, name):
+    return self.archive.read(self.prefix + name)
+
+  def image(self, name):
+    return Image.open(io.BytesIO(self.read(name))).convert("RGBA")
+
+  def family(self, family):
+    """Names of the files <family><number>.png, e.g. stone_gray0.png."""
+    directory, base = os.path.split(self.prefix + family)
+    pattern = re.compile(re.escape(base) + r"\d*\.png$")
+    names = sorted(n[len(self.prefix):] for n in self.archive.namelist()
+                   if os.path.dirname(n) == directory and pattern.match(os.path.basename(n)))
+    assert names, "No tiles in family " + family
+    return names
+
+def layers(pack, names):
+  image = None
+  for name in names:
+    layer = pack.image(name)
+    image = layer if image is None else Image.alpha_composite(image, layer)
+  return image
+
+def diorama(pack, key, spec):
+  rng = random.Random(key)  # Same scene every run.
+  tile = 32
+  image = Image.new("RGBA", (DIORAMA_COLUMNS * tile, DIORAMA_ROWS * tile))
+  walls, floors = pack.family(spec["wall"]), pack.family(spec["floor"])
+  wall_rows = spec["wall_rows"]
+  for row in range(DIORAMA_ROWS):
+    for column in range(DIORAMA_COLUMNS):
+      name = rng.choice(walls if row < wall_rows else floors)
+      image.alpha_composite(pack.image(name), (column * tile, row * tile))
+  # Shade the floor along the foot of the wall.
+  shadow = pack.image("dc-dngn/wall/shadow_n.png")
+  for column in range(DIORAMA_COLUMNS):
+    image.alpha_composite(shadow, (column * tile, wall_rows * tile))
+  for column in spec["torches"]:
+    image.alpha_composite(pack.image("dc-dngn/wall/torches/torch0.png"),
+                          (column * tile, (wall_rows - 1) * tile))
+  for name, column, row in spec["features"]:
+    image.alpha_composite(pack.image(name), (column * tile, row * tile))
+  return image
 
 def plan():
-  """Yield (destination relative to assets/, pack, source name) triples."""
+  """
+  Yield (destination relative to assets/, pack, recipe, description), where
+  a recipe is a source file name to copy as-is, or a function taking the
+  Pack and returning an image.
+  """
   for style, table in STYLES.items():
     for sprite_type in SPRITE_TYPES:
       assert len(table[sprite_type]) == SPRITE_TIERS, (style, sprite_type)
       for tier, name in enumerate(table[sprite_type], 1):
         key = "t{}{}".format(tier, sprite_type)
-        yield "monsters/{}/{}.png".format(style, key), table["pack"], name
+        yield "monsters/{}/{}.png".format(style, key), table["pack"], name, name
   assert len(BOSSES["rooms"]) == STRONGHOLD_ROOMS
   for room, name in enumerate(BOSSES["rooms"], 1):
-    yield "bosses/boss{}.png".format(room), BOSSES["pack"], name
+    yield "bosses/boss{}.png".format(room), BOSSES["pack"], name, name
   for pack, name, key in ALTERNATE_BOSSES:
-    yield "bosses/alternates/{}.png".format(key), pack, name
+    yield "bosses/alternates/{}.png".format(key), pack, name, name
   for pack, name, dest in LICENSE_FILES:
-    yield dest, pack, name
+    yield dest, pack, name, name
+
+  for prefix, names in EQUIPMENT_ICONS.items():
+    for rarity, name in enumerate(names):
+      yield "icons/equipment/{}-{}.png".format(prefix, rarity), "dcss", name, name
+  for category, table in ICONS.items():
+    for key, name in table.items():
+      yield "icons/{}/{}.png".format(category, key), "dcss", name, name
+
+  def stack(names):
+    return lambda pack: layers(pack, names)
+  for key, names in SHOPFRONTS.items():
+    yield "shopfronts/{}.png".format(key), "dcss", stack(names), " + ".join(names)
+  for style, table in SHOPKEEPERS.items():
+    for key, name in table.items():
+      yield "shopkeepers/{}/{}.png".format(style, key), "dcss", name, name
+  for style, table in HEROES.items():
+    for key, names in table.items():
+      yield "heroes/{}/{}.png".format(style, key), "dcss", stack(names), " + ".join(names)
+
+  def build_diorama(key, spec):
+    return lambda pack: diorama(pack, key, spec)
+  for key, spec in DIORAMAS.items():
+    yield ("scenes/dcss/{}.png".format(key), "dcss", build_diorama(key, spec),
+           "diorama of {} and {} tiles".format(spec["wall"], spec["floor"]))
+  for style, table in SCENES.items():
+    for key, name in table.items():
+      if key != "pack":
+        yield "scenes/{}/{}.png".format(style, key), table["pack"], name, name
+
+def check(assets):
+  """Every art key must have art in the default style; monsters in all."""
+  keys = art_keys()
+  def exists(path):
+    return os.path.isfile(os.path.join(assets, path))
+  for key in keys["monsters"]:
+    if key.startswith("boss"):
+      assert exists("bosses/{}.png".format(key)), key
+    else:
+      for style in STYLES:
+        assert exists("monsters/{}/{}.png".format(style, key)), (style, key)
+  for category in ["equipment", "items", "skills", "traits", "effects"]:
+    for key in keys[category]:
+      assert exists("icons/{}/{}.png".format(category, key)), (category, key)
+  for key in keys["shops"]:
+    assert exists("shopfronts/{}.png".format(key)), key
+    assert exists("shopkeepers/{}/{}.png".format(DEFAULT_STYLE, key)), key
+  for key in keys["heroes"]:
+    assert exists("heroes/{}/{}.png".format(DEFAULT_STYLE, key)), key
+  for key in keys["scenes"]:
+    assert exists("scenes/{}/{}.png".format(DEFAULT_STYLE, key)), key
 
 def write_credits(assets, files):
   lines = ["# Art credits", "",
@@ -147,28 +518,39 @@ def write_credits(assets, files):
            "| Pack | Author | License | Used for |",
            "|---|---|---|---|"]
   for pack, info in PACKS.items():
-    used = [dest for dest, p, _ in files if p == pack]
+    used = [dest for dest, p, _, _ in files if p == pack]
     lines.append("| [{}]({}) | {} | {} | {} files |".format(
         info["title"], info["page"], info["author"], info["license"], len(used)))
   lines += ["", "## Files", "", "| File | Pack | Original |", "|---|---|---|"]
-  for dest, pack, name in files:
-    lines.append("| `{}` | {} | `{}` |".format(dest, pack, name))
+  for dest, pack, _, description in files:
+    lines.append("| `{}` | {} | `{}` |".format(dest, pack, description))
   with open(os.path.join(assets, "CREDITS.md"), "w") as out:
     out.write("\n".join(lines) + "\n")
 
 def write_preview(assets):
-  """An HTML page comparing the styles, tier by tier, plus the bosses."""
+  """An HTML page showing all the art, comparing styles where there are several."""
+  styles = sorted(STYLES, key=lambda s: s != DEFAULT_STYLE)
+  keys = art_keys()
   parts = ["<!DOCTYPE html>", "<html><head><meta charset='utf-8'>",
-           "<title>SRS monster art preview</title><style>",
+           "<title>SRS art preview</title><style>",
            "body { background: #20202a; color: #ddd; font-family: sans-serif; }",
            "img { image-rendering: pixelated; }",
            "td { text-align: center; vertical-align: bottom; padding: 6px; }",
            "th { padding: 6px; } .key { font-size: 11px; color: #999; }",
+           ".grid { display: flex; flex-wrap: wrap; gap: 4px; }",
+           ".cell { text-align: center; width: 104px; }",
+           ".missing { color: #666; font-size: 11px; }",
            "</style></head><body>",
-           "<h1>SRS monster art preview</h1>",
+           "<h1>SRS art preview</h1>",
            "<p>Generated by <code>bin/import-art</code>. See CREDITS.md.</p>"]
-  for style, table in STYLES.items():
-    parts.append("<h2>{} <span class='key'>({})</span></h2>".format(
+  def img(path, height, label):
+    if not os.path.isfile(os.path.join(assets, path)):
+      return "<div class='cell'><div class='missing'>(default style)</div><div class='key'>{}</div></div>".format(label)
+    return ("<div class='cell'><img src='{}' height='{}'><div class='key'>{}</div></div>"
+            .format(path, height, html.escape(label)))
+  for style in styles:
+    table = STYLES[style]
+    parts.append("<h2>Monsters: {} <span class='key'>({})</span></h2>".format(
         html.escape(table["name"]), style))
     parts.append("<table><tr><th></th>")
     for tier in range(1, SPRITE_TIERS + 1):
@@ -193,7 +575,27 @@ def write_preview(assets):
     parts.append("<td><img src='bosses/alternates/{}.png' height='144'>"
                  "<div class='key'>{} ({}, {})</div></td>".format(
                      key, key, PACKS[pack]["author"], PACKS[pack]["license"]))
-  parts.append("</tr></table></body></html>")
+  parts.append("</tr></table>")
+  for style in styles:
+    parts.append("<h2>Scenes: {}</h2><div class='grid'>".format(STYLES[style]["name"]))
+    for key in keys["scenes"]:
+      parts.append(img("scenes/{}/{}.png".format(style, key), 160, key).replace(
+          "class='cell'", "class='cell' style='width: auto'"))
+    parts.append("</div>")
+  parts.append("<h2>Town: shops, shopkeepers and the hero</h2><div class='grid'>")
+  for key in keys["shops"]:
+    parts.append("<div class='cell'><img src='shopfronts/{0}.png' height='64'> "
+                 "<img src='shopkeepers/{1}/{0}.png' height='64'>"
+                 "<div class='key'>{0}</div></div>".format(key, DEFAULT_STYLE))
+  for key in keys["heroes"]:
+    parts.append(img("heroes/{}/{}.png".format(DEFAULT_STYLE, key), 96, "hero: " + key))
+  parts.append("</div>")
+  for category in ["equipment", "items", "skills", "traits", "effects"]:
+    parts.append("<h2>Icons: {}</h2><div class='grid'>".format(category))
+    for key in keys[category]:
+      parts.append(img("icons/{}/{}.png".format(category, key), 64, key))
+    parts.append("</div>")
+  parts.append("</body></html>")
   with open(os.path.join(assets, "preview.html"), "w") as out:
     out.write("\n".join(parts) + "\n")
 
@@ -204,23 +606,21 @@ def main():
   args = parser.parse_args()
   os.makedirs(args.cache, exist_ok=True)
   assets = os.path.join(ROOT, "assets")
-  for sub in ["monsters", "bosses"]:
+  for sub in ["monsters", "bosses", "icons", "shopfronts", "shopkeepers", "heroes", "scenes"]:
     shutil.rmtree(os.path.join(assets, sub), ignore_errors=True)
   files = list(plan())
-  archives = {}
-  for dest, pack, name in files:
-    if pack not in archives:
-      archives[pack] = fetch(pack, args.cache)
+  packs = {}
+  for dest, pack, recipe, _ in files:
+    if pack not in packs:
+      packs[pack] = Pack(pack, args.cache)
     path = os.path.join(assets, dest)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    extract(archives[pack], pack, name, path)
-  # Every sprite key must have art in every style.
-  for key in sprite_keys():
-    if key.startswith("boss"):
-      assert os.path.exists(os.path.join(assets, "bosses", key + ".png")), key
+    if isinstance(recipe, str):
+      with open(path, "wb") as out:
+        out.write(packs[pack].read(recipe))
     else:
-      for style in STYLES:
-        assert os.path.exists(os.path.join(assets, "monsters", style, key + ".png")), key
+      recipe(packs[pack]).save(path, optimize=True)
+  check(assets)
   write_credits(assets, files)
   write_preview(assets)
   print("Imported {} files into {}".format(len(files), assets))
