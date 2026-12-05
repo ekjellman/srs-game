@@ -1,0 +1,2 @@
+# Keep third-party license files byte-for-byte intact.
+assets/**/*Readme.txt -text
