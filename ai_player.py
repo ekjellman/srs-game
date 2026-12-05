@@ -133,8 +133,8 @@ def score_equipment(item):
   score += item.attributes.get("High", 0) * 0.5
   return score
 
-def play_game():
-  game = game_state.GameState()
+def play_game(seed=None):
+  game = game_state.GameState(seed)
   skill_to_use = None
   mysteries = True
   last_reset = 0

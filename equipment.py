@@ -52,11 +52,8 @@ class Equipment(object):
   def comparison_text(cls, old, new):
     assert old.slot == new.slot
     pieces = []
-    # NB: We avoid union, for which Transcrypt seems to only support 1 argument.
-    attributes = set(old.attributes.keys())
-    attributes.update(new.attributes.keys())
-    for attr in attributes:
-      if attr not in STATS and attr not in DEFENSES:
+    for attr in STATS + DEFENSES:  # __:opov
+      if attr not in old.attributes and attr not in new.attributes:
         continue
       old_attribute = old.attributes.get(attr, 0) if attr in old.attributes else 0
       new_attribute = new.attributes.get(attr, 0) if attr in new.attributes else 0

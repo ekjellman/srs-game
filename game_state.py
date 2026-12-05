@@ -116,6 +116,8 @@ class GameState(object):
     self.max_infinity_dungeon = TOWER_LEVELS
     self.stronghold_room = 0
     self.last_turn_logs = []
+    # Texts of all choices applied so far; with the seed, enough to replay.
+    self.history = []
     if DEBUG_TOWER_START:
       self.frontier = DEBUG_TOWER_START
       self.floor = DEBUG_TOWER_START
@@ -136,11 +138,15 @@ class GameState(object):
     # Level 0 does not exist
     tower = [None]
     for level in range(1, TOWER_LEVELS):
-      shop_set = set()
-      while len(shop_set) < 3:
-        shop_set.add(self.rng.choice(TOWN_BUILDINGS))
+      # Note: A list, not a set, so that shop order (and therefore the order
+      # in which shop constructors consume random numbers) is deterministic.
+      shop_types = []
+      while len(shop_types) < 3:
+        shop_type = self.rng.choice(TOWN_BUILDINGS)
+        if shop_type not in shop_types:
+          shop_types.append(shop_type)
       shops = []
-      for shop in shop_set:
+      for shop in shop_types:
         shops.append(shop(self, level))
       tower.append(shops)
     if DEBUG_BUILDING:
@@ -832,6 +838,8 @@ class GameState(object):
     logs = []
     current_state = self.current_state()
     choice_text = self.get_choices()[choice]
+    if choice_text:
+      self.history.append(choice_text)
     logs.append("Action selected: [{}]".format(choice_text))
     method_name = "apply_choice_" + current_state.lower()
     try:
@@ -853,10 +861,20 @@ class GameState(object):
       raise ValueError("{} not a valid choice (choices: {})".format(choice_text, choices))
     method_name = "apply_choice_" + current_state.lower()
     method = getattr(GameState, method_name)
+    if choice_text:
+      self.history.append(choice_text)
     # TODO: Verify the logs are the same?
     method(self, logs, choice_text)
     self.last_turn_logs = logs[:]
     return logs
+
+  @classmethod
+  def replay(cls, seed, history):
+    """Reconstruct a game by applying the given choice texts in order."""
+    game = cls(seed)
+    for choice_text in history:
+      game.verification_apply_choice(choice_text)
+    return game
 
   def loot_choice_text(self):
     slot = self.equipment_choice.slot

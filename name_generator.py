@@ -1062,9 +1062,11 @@ class NameGenerator(object):
     for line in lines:
       line = line.lower()
       line = "".join(ch for ch in line if ch == " " or ch.isalpha())
-      if len(line) > 2:
+      if len(line) > 2 and line not in monsters:
         monsters.append(line)
-    return set(monsters)
+    # Note: A list, not a set, because string hashes vary between processes,
+    # and the Markov table's key order determines which names are generated.
+    return monsters
 
   def make_markov_table(self, monsters):
     table = {}
