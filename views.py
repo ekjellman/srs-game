@@ -195,8 +195,13 @@ def screen_view(game):
     current = character.equipment[game.equipment_choice.slot]
     return comparison_view(current, game.equipment_choice)
   if state in ("SHOP", "SHOP_WARNING"):
-    return {"shop": slug(game.current_shop.get_name()),
-            "name": game.current_shop.get_name(),
+    shop = game.current_shop
+    if getattr(shop, "trading", False):  # The Inn's Mysterious Trader.
+      key, name = "mysterious-trader", "Mysterious Trader"
+    else:
+      key, name = slug(shop.get_name()), shop.get_name()
+    return {"shop": key,
+            "name": name,
             "level": game.current_shop.level}
   if state in ("QUEST", "ACCEPT_QUEST"):
     return {"quest": quest_view(game.quest)}

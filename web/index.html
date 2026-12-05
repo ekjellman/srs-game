@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SRS Game</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="dist/main.js"></script>
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <span class="brand">SRS</span>
+      <span id="status"></span>
+      <button id="menu-button" title="Menu (Esc)">☰ Menu</button>
+    </header>
+
+    <section id="stage">
+      <img id="backdrop" alt="">
+      <div id="shopfronts"></div>
+      <div id="hero-actor" class="actor"><img alt="You"></div>
+      <div id="foe-actor" class="actor"><img alt=""></div>
+      <div id="nameplate"></div>
+      <div id="floaters"></div>
+    </section>
+
+    <div class="bottom-row">
+      <section id="dialog" class="box"></section>
+      <section id="dpad" aria-label="Choices">
+        <button class="choice" data-direction="up"></button>
+        <button class="choice" data-direction="left"></button>
+        <div class="hub">◆</div>
+        <button class="choice" data-direction="right"></button>
+        <button class="choice" data-direction="down"></button>
+      </section>
+      <section id="log" class="box" aria-live="polite"></section>
+    </div>
+
+    <aside id="sidebar">
+      <div id="hero-card" class="box"></div>
+      <div id="tower-map" class="box" title="Tower floors"></div>
+      <nav id="tabs">
+        <button data-tab="gear" class="active">Gear</button>
+        <button data-tab="stats">Stats</button>
+        <button data-tab="skills">Skills</button>
+        <button data-tab="traits">Traits</button>
+        <button data-tab="bag">Bag</button>
+      </nav>
+      <div id="tab-body" class="box"></div>
+    </aside>
+  </div>
+
+  <div id="overlay">
+    <div class="panel">
+      <h1>SRS</h1>
+      <p class="tagline">An RPG you play with only the arrow keys.</p>
+      <p id="loading">Starting…</p>
+      <div id="menu" hidden>
+        <button id="resume-button" hidden>Resume</button>
+        <button id="continue-button" hidden>Continue saved game</button>
+        <button id="new-button">New game</button>
+        <button id="daily-button">Today's daily game</button>
+        <label>Seed <input id="seed-input" inputmode="numeric" placeholder="random"></label>
+        <label>Monster style <select id="style-select"></select></label>
+        <p class="hint">Arrow keys or WASD choose; Esc opens this menu.</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

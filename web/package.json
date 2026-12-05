@@ -1,0 +1,16 @@
+{
+  "name": "srs-web",
+  "private": true,
+  "type": "module",
+  "description": "Browser UI for SRS, running the Python engine in Pyodide",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "pyodide": "314.0.8",
+    "typescript": "^7.0.2"
+  }
+}

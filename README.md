@@ -25,6 +25,21 @@ bin/play-game
 ```
 
 #### Browser version
+
+The browser version runs the Python game engine itself, via
+[Pyodide](https://pyodide.org), with a UI written in TypeScript. Building it
+needs [Node.js](https://nodejs.org):
+```
+cd web
+npm install
+npm run build
+cd ..
+python3 -m http.server
+```
+Then open http://localhost:8000/web/. `npm test` (in `web`) checks that the
+engine plays exactly the same in Pyodide as in CPython.
+
+The older Transcrypt port is still available:
 ```
 bin/build-html
 open srs.html
