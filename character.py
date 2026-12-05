@@ -53,6 +53,8 @@ class Character(object):
     self.buffs = []
     self.debuffs = []
     self.runes = 1
+    # Starting specialization chosen at character creation, e.g. "Speed".
+    self.specialization = None
     self.traits = {}
 
   def hp_text(self):

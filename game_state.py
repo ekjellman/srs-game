@@ -324,6 +324,7 @@ class GameState(object):
       self.character.runes = 5
     else:
       self.character.make_initial_equipment(choice_text)
+    self.character.specialization = choice_text
     if DEBUG_MATERIALS:
       self.character.materials = DEBUG_MATERIALS[:]
     if DEBUG_GOLD:
