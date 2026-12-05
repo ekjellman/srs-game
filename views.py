@@ -110,7 +110,7 @@ def monster_view(monster, libra_level):
             "level": monster.level,
             "elite": monster.boss,
             "type": monster.monster_type,
-            "image": monster.image,
+            "image": monster.image,  # A sprite key; see monster.sprite_keys.
             "hp_percent": int(100 * monster.current_hp // monster.max_hp),
             "effects": effects_view(monster.buffs, monster.debuffs)}
   if libra_level > 0:

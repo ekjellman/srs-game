@@ -4,6 +4,7 @@ import unittest
 
 import ai_player
 import game_state
+from monster import sprite_keys
 
 SEEDS = [12345, 777]
 
@@ -41,6 +42,8 @@ class TestScreens(unittest.TestCase):
                 # Must survive a round trip through strict JSON.
                 self.assertEqual(json.loads(json.dumps(view, allow_nan=False)), view)
                 self.assertEqual(view["state"], game.current_state())
+                if view["monster"]:
+                    self.assertIn(view["monster"]["image"], sprite_keys())
                 self.assertEqual([c["label"] for c in view["choices"]],
                                  game.get_choices())
         # Make sure the games exercised the screens we care most about.

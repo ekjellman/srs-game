@@ -11,6 +11,24 @@ CHANCE_TIERS = {1: [0.0, 0.100, 0.050, 0.010, 0.001],
                 3: [0.0, 0.300, 0.150, 0.060, 0.025]}
 RUNE_CHANCES = {1: 0.002, 2: 0.01, 3: 0.02}
 
+# Monster sprites are identified by keys: "t<tier><type>" for regular
+# monsters (e.g. "t3Tank"), and "boss<room>" for the Stronghold of the Ten.
+# UIs map these keys to image files; see bin/import-art.
+# Note: The order of SPRITE_TYPES matters, since set_image chooses from it.
+SPRITE_TYPES = ["Tank", "Intellect", "Speed", "Strength"]
+SPRITE_TIERS = 8
+STRONGHOLD_ROOMS = 10
+
+def sprite_keys():
+  """All sprite keys a monster may have."""
+  keys = []
+  for tier in range(1, SPRITE_TIERS + 1):
+    for sprite_type in SPRITE_TYPES:
+      keys.append("t" + str(tier) + sprite_type)
+  for room in range(1, STRONGHOLD_ROOMS + 1):
+    keys.append("boss" + str(room))
+  return keys
+
 STAT_DICE = {"Strength": (12, 1),
              "Defense": (12, 1),
              "Magic Defense": (12, 1),
@@ -75,24 +93,19 @@ class Monster(object):
     else:
       self.stats[best_stat] = int(self.stats[best_stat] * 1.20)
 
-        # Start here: set self.monster_type
-        #             Implement set_image
-        #             Make sure infinity_dungeon and stronghold are hooked in
-
   def set_image(self, stronghold, random_monster=False):
     if stronghold:
-      self.image = "boss" + str(stronghold) + ".png"
+      self.image = "boss" + str(stronghold)
       return
     elif random_monster:
-      tier = self.game.rng.randint(1, 8)
-      image_type = self.game.rng.choice(["Tank", "Intellect", "Speed", "Strength"])
+      tier = self.game.rng.randint(1, SPRITE_TIERS)
+      image_type = self.game.rng.choice(SPRITE_TYPES)
     else:
       tier = int(self.game.rng.gauss(0, .5) + (self.level / 5) + 1)
-      if tier > 8: tier = 8
+      if tier > SPRITE_TIERS: tier = SPRITE_TIERS
       if tier < 1: tier = 1
       image_type = self.monster_type
     self.image = "t" + str(tier) + image_type
-    self.image = self.image + ".png"
 
   def hp_string(self):
     percent = int(100 * self.current_hp // self.max_hp)

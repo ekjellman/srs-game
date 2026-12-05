@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""
+Import monster art from freely licensed OpenGameArt packs into assets/.
+
+Downloads each pack (cached between runs), copies the selected sprites to
+assets/monsters/<style>/<key>.png and assets/bosses/<key>.png, where <key>
+is a sprite key as produced by monster.sprite_keys(), and writes
+assets/CREDITS.md and assets/preview.html.
+
+To change which sprite plays which role, edit the tables below and rerun.
+
+Usage: bin/import-art [--cache DIR]
+"""
+import argparse
+import html
+import os
+import shutil
+import sys
+import urllib.request
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+from monster import SPRITE_TYPES, SPRITE_TIERS, STRONGHOLD_ROOMS, sprite_keys
+
+PACKS = {
+  "dcss": {
+    "title": "Dungeon Crawl 32x32 tiles",
+    "author": "the Dungeon Crawl Stone Soup team and rltiles artists",
+    "license": "CC0",
+    "page": "https://opengameart.org/content/dungeon-crawl-32x32-tiles",
+    "zip": "https://opengameart.org/sites/default/files/crawl-tiles%20Oct-5-2010.zip",
+    "prefix": "crawl-tiles Oct-5-2010/dc-mon/",
+  },
+  "isaiah658": {
+    "title": "50+ Monsters Pack 2D (v1.0)",
+    "author": "isaiah658 (monsters #26 and #47 based on designs by j0j0n4th4n)",
+    "license": "CC0",
+    "page": "https://opengameart.org/content/50-monsters-pack-2d",
+    "zip": "https://opengameart.org/sites/default/files/50_monsters_pack_2d_version_1.0_0.zip",
+    "prefix": "50+ Monsters Pack 2D/Monsters/Normal Colors/",
+  },
+  "kicas": {
+    "title": "kicas enemy pack",
+    "author": "fava-beans",
+    "license": "CC0",
+    "page": "https://opengameart.org/content/kicas-enemy-pack",
+    "zip": "https://opengameart.org/sites/default/files/kicas_enemies_0.zip",
+    "prefix": "enemies/",
+  },
+}
+
+# Regular monsters: for each style, the eight tiers of each type, weakest
+# first. Paths are relative to the pack's prefix.
+def isaiah(number):
+  return "Monster #{} Front Normal Color Palette.png".format(number)
+
+STYLES = {
+  "dcss": {
+    "name": "Dungeon Crawl",
+    "pack": "dcss",
+    "Strength": ["goblin.png", "gnoll.png", "orc_warrior.png",
+                 "ogre.png", "minotaur.png", "rock_troll.png",
+                 "fire_giant.png", "titan.png"],
+    "Intellect": ["kobold_demonologist.png", "orc_wizard.png",
+                  "necromancer.png", "naga_mage.png", "deep_elf_conjurer.png",
+                  "deep_elf_sorcerer.png", "undead/lich.png",
+                  "undead/ancient_lich.png"],
+    "Speed": ["animals/giant_bat.png", "animals/jackal.png",
+              "animals/wolf.png", "animals/warg.png", "animals/hell_hound.png",
+              "wyvern.png", "griffon.png", "storm_dragon.png"],
+    "Tank": ["animals/snapping_turtle.png", "animals/boulder_beetle.png",
+             "nonliving/clay_golem.png", "nonliving/gargoyle.png",
+             "nonliving/earth_elemental.png", "nonliving/iron_golem.png",
+             "nonliving/crystal_golem.png", "iron_dragon.png"],
+  },
+  "isaiah658": {
+    "name": "Pocket Monsters",
+    "pack": "isaiah658",
+    "Strength": [isaiah(n) for n in [23, 34, 18, 29, 48, 42, 43, 44]],
+    "Intellect": [isaiah(n) for n in [52, 3, 22, 19, 28, 50, 9, 11]],
+    "Speed": [isaiah(n) for n in [56, 6, 14, 15, 51, 27, 39, 24]],
+    "Tank": [isaiah(n) for n in [21, 2, 12, 33, 13, 31, 41, 55]],
+  },
+}
+
+# The Stronghold of the Ten, room 1 first.
+BOSSES = {
+  "pack": "kicas",
+  "rooms": ["Trench Rat.png", "Goop.png", "Caput.png", "Basilisk.png",
+            "Copse Haunter.png", "Zoetic FOG.png", "Vile Eye.png",
+            "Ruin Gazer.png", "Wicked Gourd.png", "Fiend.png"],
+}
+
+def fetch(pack, cache):
+  """Return an open ZipFile for the given pack, downloading it if needed."""
+  info = PACKS[pack]
+  path = os.path.join(cache, pack + ".zip")
+  if not os.path.exists(path):
+    print("Downloading " + info["zip"])
+    request = urllib.request.Request(info["zip"],
+                                     headers={"User-Agent": "srs-game"})
+    with urllib.request.urlopen(request) as response, open(path + ".part", "wb") as out:
+      shutil.copyfileobj(response, out)
+    os.rename(path + ".part", path)
+  return zipfile.ZipFile(path)
+
+def extract(archive, pack, name, destination):
+  with archive.open(PACKS[pack]["prefix"] + name) as source:
+    with open(destination, "wb") as out:
+      shutil.copyfileobj(source, out)
+
+def plan():
+  """Yield (destination relative to assets/, pack, source name) triples."""
+  for style, table in STYLES.items():
+    for sprite_type in SPRITE_TYPES:
+      assert len(table[sprite_type]) == SPRITE_TIERS, (style, sprite_type)
+      for tier, name in enumerate(table[sprite_type], 1):
+        key = "t{}{}".format(tier, sprite_type)
+        yield "monsters/{}/{}.png".format(style, key), table["pack"], name
+  assert len(BOSSES["rooms"]) == STRONGHOLD_ROOMS
+  for room, name in enumerate(BOSSES["rooms"], 1):
+    yield "bosses/boss{}.png".format(room), BOSSES["pack"], name
+
+def write_credits(assets, files):
+  lines = ["# Art credits", "",
+           "This file is generated by `bin/import-art`.", "",
+           "| Pack | Author | License | Used for |",
+           "|---|---|---|---|"]
+  for pack, info in PACKS.items():
+    used = [dest for dest, p, _ in files if p == pack]
+    lines.append("| [{}]({}) | {} | {} | {} files |".format(
+        info["title"], info["page"], info["author"], info["license"], len(used)))
+  lines += ["", "## Files", "", "| File | Pack | Original |", "|---|---|---|"]
+  for dest, pack, name in files:
+    lines.append("| `{}` | {} | `{}` |".format(dest, pack, name))
+  with open(os.path.join(assets, "CREDITS.md"), "w") as out:
+    out.write("\n".join(lines) + "\n")
+
+def write_preview(assets):
+  """An HTML page comparing the styles, tier by tier, plus the bosses."""
+  parts = ["<!DOCTYPE html>", "<html><head><meta charset='utf-8'>",
+           "<title>SRS monster art preview</title><style>",
+           "body { background: #20202a; color: #ddd; font-family: sans-serif; }",
+           "img { image-rendering: pixelated; }",
+           "td { text-align: center; vertical-align: bottom; padding: 6px; }",
+           "th { padding: 6px; } .key { font-size: 11px; color: #999; }",
+           "</style></head><body>",
+           "<h1>SRS monster art preview</h1>",
+           "<p>Generated by <code>bin/import-art</code>. See CREDITS.md.</p>"]
+  for style, table in STYLES.items():
+    parts.append("<h2>{} <span class='key'>({})</span></h2>".format(
+        html.escape(table["name"]), style))
+    parts.append("<table><tr><th></th>")
+    for tier in range(1, SPRITE_TIERS + 1):
+      parts.append("<th>Tier {}</th>".format(tier))
+    parts.append("</tr>")
+    for sprite_type in SPRITE_TYPES:
+      parts.append("<tr><th>{}</th>".format(sprite_type))
+      for tier in range(1, SPRITE_TIERS + 1):
+        key = "t{}{}".format(tier, sprite_type)
+        parts.append("<td><img src='monsters/{}/{}.png' height='96'>"
+                     "<div class='key'>{}</div></td>".format(style, key, key))
+      parts.append("</tr>")
+    parts.append("</table>")
+  parts.append("<h2>Stronghold of the Ten</h2><table><tr>")
+  for room in range(1, STRONGHOLD_ROOMS + 1):
+    parts.append("<td><img src='bosses/boss{}.png' height='{}'>"
+                 "<div class='key'>boss{}</div></td>".format(
+                     room, 192 if room >= 9 else 144, room))
+  parts.append("</tr></table></body></html>")
+  with open(os.path.join(assets, "preview.html"), "w") as out:
+    out.write("\n".join(parts) + "\n")
+
+def main():
+  parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+  parser.add_argument("--cache", default=os.path.expanduser("~/.cache/srs-game/art"),
+                      help="where to keep downloaded packs")
+  args = parser.parse_args()
+  os.makedirs(args.cache, exist_ok=True)
+  assets = os.path.join(ROOT, "assets")
+  for sub in ["monsters", "bosses"]:
+    shutil.rmtree(os.path.join(assets, sub), ignore_errors=True)
+  files = list(plan())
+  archives = {}
+  for dest, pack, name in files:
+    if pack not in archives:
+      archives[pack] = fetch(pack, args.cache)
+    path = os.path.join(assets, dest)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    extract(archives[pack], pack, name, path)
+  # Every sprite key must have art in every style.
+  for key in sprite_keys():
+    if key.startswith("boss"):
+      assert os.path.exists(os.path.join(assets, "bosses", key + ".png")), key
+    else:
+      for style in STYLES:
+        assert os.path.exists(os.path.join(assets, "monsters", style, key + ".png")), key
+  write_credits(assets, files)
+  write_preview(assets)
+  print("Imported {} sprites into {}".format(len(files), assets))
+
+if __name__ == "__main__":
+  main()

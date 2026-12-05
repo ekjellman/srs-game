@@ -2,8 +2,17 @@ import time
 from game_state import GameState
 from legacy_markup import colorize, log_markup
 
+# Which set of monster art to show; see assets/preview.html for the options.
+MONSTER_STYLE = "dcss"
+
 def to_html(text):
   return colorize(text).replace("\n", "<br>")
+
+def sprite_path(key):
+  """Path of the image for a monster sprite key (see monster.sprite_keys)."""
+  if key.startswith("boss"):
+    return "assets/bosses/" + key + ".png"
+  return "assets/monsters/" + MONSTER_STYLE + "/" + key + ".png"
 
 class Game:
   def __init__(self):
@@ -41,7 +50,7 @@ class Game:
     view = self.game_state.view()
     html = ""
     if view["monster"]:
-      html += "<img class=\"monster\" src=\"images/" + view["monster"]["image"] + "\"><br>"
+      html += "<img class=\"monster\" src=\"" + sprite_path(view["monster"]["image"]) + "\"><br>"
     self.encounter_panel.innerHTML = html + to_html(view["text"])
 
     # update character panel

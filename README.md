@@ -29,3 +29,10 @@ bin/play-game
 bin/build-html
 open srs.html
 ```
+
+### Art
+
+Monster art comes from freely licensed [OpenGameArt](https://opengameart.org)
+packs; see [assets/CREDITS.md](assets/CREDITS.md). To change which sprites are
+used, edit the tables in `bin/import-art` and run it. Open
+`assets/preview.html` to compare the available styles.
