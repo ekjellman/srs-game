@@ -908,7 +908,7 @@ class GameState(object):
         current_level = char_skill.level
       else:
         current_level = 0
-      new_skill = skills.get_skill(choice, current_level + 1)
+      new_skill = skills.get_skill(self, choice, current_level + 1)
       if char_skill:
         pieces.append("  Was: {} ({} sp)".format(char_skill.get_description(), char_skill.sp_cost()))
         pieces.append("  New: {} ({} sp)".format(new_skill.get_description(), new_skill.sp_cost()))

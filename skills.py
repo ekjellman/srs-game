@@ -5,10 +5,10 @@ from util import f1, f2
 # TODO: A few more interesting magical attacks
 # Force bolt?
 
-def get_skill(skill_name, level):
+def get_skill(game, skill_name, level):
   # Raises if skill_name does not exist
   i = SKILL_NAMES.index(skill_name)
-  skill = SKILLS[i](level=level)
+  skill = SKILLS[i](game, level=level)
   return skill
 
 class Skill(object):
