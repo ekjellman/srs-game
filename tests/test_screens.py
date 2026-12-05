@@ -1,10 +1,13 @@
 import json
+import re
 import unittest
 
 import ai_player
 import game_state
 
 SEEDS = [12345, 777]
+
+MARKUP = re.compile(r"<[a-z/]")
 
 def replay_events(seed):
     """Replay a seeded AI game, yielding every event it produces."""
@@ -31,9 +34,10 @@ class TestScreens(unittest.TestCase):
             for game in replay_screens(seed):
                 states.add(game.current_state())
                 self.assertEqual(len(game.get_choices()), 4)
-                game.panel_text()
-                str(game.character)
+                self.assertNotRegex(game.panel_text(), MARKUP)
+                self.assertNotRegex(str(game.character), MARKUP)
                 view = game.view()
+                self.assertNotRegex(json.dumps(view), MARKUP)
                 # Must survive a round trip through strict JSON.
                 self.assertEqual(json.loads(json.dumps(view, allow_nan=False)), view)
                 self.assertEqual(view["state"], game.current_state())
@@ -52,6 +56,7 @@ class TestScreens(unittest.TestCase):
                 self.assertIsInstance(event, dict)
                 self.assertIsInstance(event["type"], str)
                 self.assertIsInstance(event["text"], str)
+                self.assertNotRegex(event["text"], MARKUP)
                 json.dumps(event)
                 kinds.add(event["type"])
                 if event["type"] == "damage":

@@ -1,6 +1,9 @@
 import time
 from game_state import GameState
-from plat import nl
+from legacy_markup import colorize, log_markup
+
+def to_html(text):
+  return colorize(text).replace("\n", "<br>")
 
 class Game:
   def __init__(self):
@@ -35,11 +38,15 @@ class Game:
 
   def update_ui(self, character=True):
     # update encounter panel
-    self.encounter_panel.innerHTML = self.game_state.panel_text()
+    view = self.game_state.view()
+    html = ""
+    if view["monster"]:
+      html += "<img class=\"monster\" src=\"images/" + view["monster"]["image"] + "\"><br>"
+    self.encounter_panel.innerHTML = html + to_html(view["text"])
 
     # update character panel
     if character:
-      self.char_panel.innerHTML = str(self.game_state.character)
+      self.char_panel.innerHTML = to_html(str(self.game_state.character))
     else:
       self.char_panel.innerHTML = ''
 
@@ -60,8 +67,8 @@ class Game:
     self.status_bar.innerHTML = \
         "State: " + str(self.game_state.state) + " &nbsp;&nbsp;&nbsp; " + \
         "Energy: " + str(self.game_state.energy) + " &nbsp;&nbsp;&nbsp; " + \
-        "GP: " + self.game_state.character.gold + " &nbsp;&nbsp;&nbsp; " + \
-        "Time: " + time_spent + " (" + update_ready + str(time_left) + ")"
+        "GP: " + str(self.game_state.character.gold) + " &nbsp;&nbsp;&nbsp; " + \
+        "Time: " + str(time_spent) + " (" + update_ready + str(time_left) + ")"
 
   def button_press_u(self): self.button_press(0)
   def button_press_l(self): self.button_press(1)
@@ -73,11 +80,8 @@ class Game:
       return
     logs = self.game_state.apply_choice(number)
     for log in logs:
-      text = log["text"]
-      if log["type"] == "damage" and log["actor"] == "monster":
-        text = "<span style=\"color: rgb(255,0,0)\">" + text + "</span>"
-      line = time.strftime("%m/%d/%y %H:%M:%S: ", time.localtime()) + text
-      self.log_panel.innerHTML += nl(line)
+      line = time.strftime("%m/%d/%y %H:%M:%S: ", time.localtime()) + log_markup(log)
+      self.log_panel.innerHTML += line.replace("\n", "<br>") + "<br>"
       self.log_panel.scrollTop = self.log_panel.scrollHeight
     self.update_ui()
 

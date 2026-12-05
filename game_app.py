@@ -7,15 +7,7 @@ import wx.richtext
 import sys
 import re
 import subprocess
-
-MONSTER_DAMAGE_COLOR = "rgb(255,0,0)"
-
-def log_markup(log):
-  """Return the text of a log event, colored according to its kind."""
-  if log["type"] == "damage" and log["actor"] == "monster":
-    return '<span style="color: {}">{}</span>'.format(MONSTER_DAMAGE_COLOR,
-                                                      log["text"])
-  return log["text"]
+from legacy_markup import colorize, log_markup
 
 # TODO: Change "insufficient payment" and "gold or materials" to give
 #       the actual reason. Possibly snarky if you have neither
@@ -103,7 +95,7 @@ class CharacterPanel(wx.Panel):
 
   def update(self, game_state):
     self.text_field.SetValue("")
-    write_color_text(self.text_field, str(game_state.character))
+    write_color_text(self.text_field, colorize(str(game_state.character)))
     write_color_text(self.text_field, "\n_______\n\n")
     write_color_text(self.text_field,
                      "GP: {}\n".format(game_state.character.gold))
@@ -177,7 +169,7 @@ class EncounterPanel(wx.Panel):
 
   def update(self, game_state):
     self.text_field.SetValue("")
-    write_color_text(self.text_field, str(game_state.panel_text()))
+    write_color_text(self.text_field, colorize(game_state.panel_text()))
 
 class MainWindow(wx.Frame):
   # pylint: disable=too-many-instance-attributes

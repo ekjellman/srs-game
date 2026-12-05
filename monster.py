@@ -1,6 +1,6 @@
 from equipment import Equipment
 from effect import Debuff, Effect
-from plat import is_browser, nl
+from plat import nl
 
 STAT_ORDER = ["Strength", "Intellect", "Speed", "Stamina", "Defense",
               "Magic Defense"]
@@ -112,8 +112,6 @@ class Monster(object):
   def libra_string(self, libra_level):
     pieces = []
     # TODO: Mark elites somehow
-    if is_browser:
-      pieces.append(nl(nl("<img class=\"monster\" src=\"images/" + self.image + "\">")));
     pieces.append(nl("Name: {}").format(self.name))
     if libra_level == 0:
       pieces.append(nl("HP: {}").format(self.hp_string()))
