@@ -148,8 +148,7 @@ def character_view(character):
                      for trait in TRAITS if character.traits.get(trait, 0) > 0],
           "skills": [skill_view(s) for s in character.skills],
           "effects": effects_view(character.buffs, character.debuffs),
-          "items": [{"name": item.get_name(), "icon": class_slug(item)}
-                    for item in character.items]}
+          "items": [item_view(item) for item in character.items]}
 
 def monster_view(monster, libra_level):
   """What the player can see of a monster; more with the Libra trait."""
@@ -176,6 +175,162 @@ def quest_view(quest):
           "exp_reward": quest.xp_reward,
           "treasure_reward": quest.treasure_reward}
 
+def icon(category, key):
+  return {"category": category, "key": key}
+
+def item_view(item):
+  return {"name": item.get_name(), "icon": class_slug(item),
+          "description": item.get_description()}
+
+def cost_view(character, gold=0, materials=(), runes=0):
+  """A price in gold, materials ((rarity, count) pairs) and runes."""
+  affordable = ((gold == 0 or character.can_afford(gold)) and
+                character.runes >= runes and
+                all(character.materials[r] >= n for r, n in materials))
+  return {"gold": gold,
+          "materials": [{"rarity": r, "rarity_name": RARITY[r], "count": n}
+                        for r, n in materials],
+          "runes": runes,
+          "affordable": affordable}
+
+def offer(choice, title, icon=None, description="", cost=None, equipment=None):
+  """Something a shop offers; choice is the label that selects it, if any."""
+  return {"choice": choice, "title": title, "icon": icon,
+          "description": description, "cost": cost,
+          "equipment": equipment_view(equipment)}
+
+def equipment_icon_view(item):
+  return icon("equipment", equipment_icon(item))
+
+def shop_offers(game, shop):
+  """Return (mode, offers, comparison) for the current shop screen."""
+  import rooms
+  character = game.character
+  equipment = character.equipment
+  if isinstance(shop, rooms.Inn):
+    if shop.trading:
+      offers = []
+      for i, trade in enumerate(shop.inventory):
+        if trade:
+          item, count, rarity = trade
+          offers.append(offer("Trade #{}".format(i + 1), item.get_name(),
+                              icon("items", class_slug(item)), item.get_description(),
+                              cost_view(character, materials=[(rarity, count)])))
+      return "trading", offers, None
+    return None, [
+        offer("Rest", "Rest", icon("effects", "well-rested"),
+              "Become Well Rested. Takes 30 time.",
+              cost_view(character, shop.get_rest_cost())),
+        offer("Buy Food", "Inn-made Bento", icon("items", "inn-food"),
+              "Eat it to become Well Fed.", cost_view(character, shop.get_food_cost())),
+        offer("Mysterious Trader", "Mysterious Trader", None,
+              "Trade materials for rare goods."),
+    ], None
+  if isinstance(shop, rooms.Temple):
+    return None, [
+        offer("Offering", "Offering", icon("effects", "lucky"),
+              "The gods may make you Lucky.",
+              cost_view(character, shop.get_offering_cost())),
+        offer("Blessing", "Blessing", icon("effects", "blessed"),
+              "Become Blessed.", cost_view(character, shop.get_blessing_cost())),
+        offer("Purify Rune", "Purify Rune", icon("items", "corrupted-rune"),
+              "Enter the rune world to cleanse a corrupted rune.",
+              cost_view(character, runes=1)),
+    ], None
+  if isinstance(shop, rooms.TeleportChamber):
+    return None, [
+        offer(name, name, icon("items", "teleport-stone"),
+              "Climb {} level{}.".format(i + 1, "s" if i else ""),
+              cost_view(character, materials=[shop.teleport_cost(i)]))
+        for i, name in enumerate(rooms.TeleportChamber.TELEPORTS)], None
+  if isinstance(shop, rooms.Alchemist):
+    return None, [
+        offer("Choice #{}".format(i + 1), item.get_name(),
+              icon("items", class_slug(item)), item.get_description(),
+              cost_view(character, shop.get_cost(item)))
+        for i, item in enumerate(shop.inventory) if item], None
+  if isinstance(shop, rooms.EquipmentShop):
+    if shop.buying:
+      item = shop.inventory[shop.shop_choice]
+      return "buying", [
+          offer("Buy", "Buy", equipment_icon_view(item), "",
+                cost_view(character, shop.get_cost(item)), item)
+      ], comparison_view(equipment[item.slot], item)
+    return None, [
+        offer("{} #{}".format(shop.shop_type, i + 1), "{} {}".format(
+                  RARITY[item.rarity], SLOTS[item.slot]),
+              equipment_icon_view(item), "",
+              cost_view(character, shop.get_cost(item)), item)
+        for i, item in enumerate(shop.inventory) if item], None
+  if isinstance(shop, rooms.Crafthall):
+    if shop.crafting:
+      item = shop.crafted_piece
+      return "crafting", [], comparison_view(equipment[item.slot], item)
+    offers = []
+    for rarity in (1, 2, 3):
+      gold, materials = shop.craft_cost(rarity)
+      offers.append(offer("Craft {}".format(RARITY[rarity]),
+                          "Craft {}".format(RARITY[rarity]),
+                          icon("misc", "material"),
+                          "Random {} or better equipment.".format(RARITY[rarity]),
+                          cost_view(character, gold, materials)))
+    return None, offers, None
+  if isinstance(shop, rooms.Enchanter):
+    def enchant(name, slot):
+      item = equipment[slot]
+      return offer("Enchant {}".format(name), "Enchant {}".format(name),
+                   equipment_icon_view(item), "Add enchantment #{}.".format(
+                       item.enchant_count + 1),
+                   cost_view(character, shop.enchant_cost_gold(item),
+                             [(item.rarity, shop.enchant_cost_materials(item))]),
+                   item)
+    if shop.enchanting_armor:
+      return "enchant-armor", [enchant("Hat", 1), enchant("Shirt", 2),
+                               enchant("Pants", 3)], None
+    return None, [enchant("Weapon", 0),
+                  offer("Enchant Armor", "Enchant Armor", equipment_icon_view(equipment[2]),
+                        "Choose a hat, shirt or pants."),
+                  enchant("Accessory", 4)], None
+  if isinstance(shop, rooms.Forge):
+    def reforge(name, slot):
+      item = equipment[slot]
+      if not shop.reforgable(item):
+        return offer(None, "Reforge {}".format(name), equipment_icon_view(item),
+                     "Already level {}; the forge can do no more.".format(item.item_level),
+                     None, item)
+      return offer("Reforge {}".format(name), "Reforge {}".format(name),
+                   equipment_icon_view(item),
+                   "Raise it to level {}.".format(shop.level),
+                   cost_view(character, shop.reforge_cost_gold(item),
+                             [(item.rarity, shop.reforge_cost_materials(item))]),
+                   item)
+    if shop.forging_armor:
+      return "reforge-armor", [reforge("Hat", 1), reforge("Shirt", 2),
+                               reforge("Pants", 3)], None
+    return None, [reforge("Weapon", 0),
+                  offer("Reforge Armor", "Reforge Armor", equipment_icon_view(equipment[2]),
+                        "Choose a hat, shirt or pants.")], None
+  if isinstance(shop, rooms.TrainingRoom):
+    if shop.forgetting:
+      return "forget-skill", [
+          offer(skill.get_name(), skill.get_name(), icon("skills", slug(skill.get_name())),
+                skill.get_description())
+          for skill in character.skills], None
+    return None, [
+        offer("Gain XP", "Train experience", icon("traits", "quick-learner"),
+              "Gain {} base EXP.".format(shop.level * 25),
+              cost_view(character, shop.xp_training_cost())),
+        offer("Gain Stats", "Train stats", icon("traits", "self-improvement"),
+              "Gain 1 of a random stat.",
+              cost_view(character, shop.stat_training_cost(character))),
+        offer("Forget Skill", "Forget a skill", icon("skills", "wither"),
+              "Make room to learn another."),
+    ], None
+  if isinstance(shop, rooms.Dungeon):
+    return None, [offer("Enter Dungeon", "Enter the dungeon", None,
+                        "A level {} dungeon.".format(shop.level))], None
+  return None, [], None
+
 def level_up_skill_view(game):
   options = []
   for choice in game.get_choices():
@@ -200,9 +355,15 @@ def screen_view(game):
       key, name = "mysterious-trader", "Mysterious Trader"
     else:
       key, name = slug(shop.get_name()), shop.get_name()
-    return {"shop": key,
-            "name": name,
-            "level": game.current_shop.level}
+    mode, offers, comparison = shop_offers(game, shop)
+    result = {"shop": key,
+              "name": name,
+              "level": shop.level,
+              "mode": mode,
+              "offers": offers}
+    if comparison:
+      result.update(comparison)
+    return result
   if state in ("QUEST", "ACCEPT_QUEST"):
     return {"quest": quest_view(game.quest)}
   if state == "TOWER":
@@ -230,8 +391,7 @@ def screen_view(game):
     return {"shops": [{"shop": slug(s.get_name()), "name": s.get_name()}
                       for s in game.towns[game.floor]]}
   if state == "USE_ITEM":
-    return {"items": [{"name": item.get_name(), "icon": class_slug(item)}
-                      for item in character.items]}
+    return {"items": [item_view(item) for item in character.items]}
   if state == "VICTORY":
     return {"time": game.time_spent}
   return {}

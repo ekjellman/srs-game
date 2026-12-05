@@ -2,7 +2,7 @@
 import { Engine } from "./engine";
 import { art, STYLES, type Style } from "./art";
 import type {
-  Character, Choice, Direction, Equipment, GameEvent, Skill, Snapshot, Trait, View,
+  Character, Choice, Cost, Direction, Equipment, GameEvent, Offer, Skill, Snapshot, Trait, View,
 } from "./types";
 
 const SAVE_KEY = "srs-save";
@@ -232,21 +232,90 @@ function traitBody(trait: Trait) {
     <p>${trait.description}</p>`;
 }
 
+const SHOP_PROMPTS: Record<string, string> = {
+  trading: "The mysterious trader wants materials, not gold.",
+  "enchant-armor": "Which armor should be enchanted?",
+  "reforge-armor": "Which armor should be reforged?",
+  "forget-skill": "Which skill should you forget?",
+  buying: "Buy this?",
+  crafting: "Fresh from the crafthall. Keep it?",
+};
+
+function offerIcon(offer: Offer): string | null {
+  if (offer.choice === "Mysterious Trader") return art.shopkeeper("mysterious-trader", style);
+  return offer.icon ? art.icon(offer.icon.category, offer.icon.key) : null;
+}
+
+function costHtml(cost: Cost | null) {
+  if (!cost) return "";
+  const parts: string[] = [];
+  if (cost.gold) parts.push(html`<span><img class="tiny" src="${art.icon("items", "gold-sack")}">${cost.gold}</span>`);
+  for (const m of cost.materials) {
+    if (m.count) parts.push(html`<span class="r${m.rarity}" title="${m.rarity_name} materials">
+      <img class="tiny framed r${m.rarity}" src="${art.icon("misc", "material")}">${m.count}</span>`);
+  }
+  if (cost.runes) parts.push(html`<span><img class="tiny" src="${art.icon("items", "corrupted-rune")}">${cost.runes}</span>`);
+  if (!parts.length) parts.push(html`<span>Free</span>`);
+  return html`<div class="cost ${cost.affordable ? "" : "pricey"}">${raw(parts.join(""))}
+    ${cost.affordable ? "" : raw(html`<span class="error">can't afford</span>`)}</div>`;
+}
+
+function offerBody(offer: Offer) {
+  const item = offer.equipment;
+  const icon = offerIcon(offer);
+  const image = !icon ? "" : item
+    ? html`<img class="framed r${item.rarity}" src="${icon}">` : html`<img src="${icon}">`;
+  const title = item && offer.choice && /#\d$/.test(offer.choice)
+    ? html`<span class="r${item.rarity}">${offer.title}</span> <span class="muted">Lv ${item.level}</span>`
+    : html`${offer.title}`;
+  const stats = item ? html`<p>${item.weapon ? `${item.weapon.damage_type} ${item.weapon.low}–${item.weapon.high} · ` : ""}${item.stats.map((s) => `${s.name} ${s.value}`).join(" · ")}</p>` : "";
+  return html`<h3>${raw(image)}<span>${raw(title)}</span></h3>
+    ${offer.description ? raw(html`<p>${offer.description}</p>`) : ""}${raw(stats)}${raw(costHtml(offer.cost))}`;
+}
+
+function comparisonHtml(view: View, keepLabel: string, keepTitle: string, extra = "") {
+  const s = view.screen;
+  const deltas = (s.differences ?? []).map((d) => html`
+    <span class="delta ${d.delta > 0 ? "up" : "down"}">${d.delta > 0 ? "+" : ""}${d.delta} ${d.name}</span>`);
+  if (s.average_damage_delta) {
+    const d = s.average_damage_delta;
+    deltas.push(html`<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d.toFixed(1)} average damage</span>`);
+  }
+  return html`<div class="cards">
+    ${raw(choiceCard(view, "Keep Current", itemBody(s.current!, "Equipped")))}
+    ${raw(choiceCard(view, keepLabel, itemBody(s.new!, keepTitle) + extra))}
+    </div><p>${raw(deltas.join(" · ") || "No difference in stats.")}${s.damage_type_change ? " · Changes damage type!" : ""}</p>`;
+}
+
+function shopHtml(view: View) {
+  const s = view.screen;
+  const prompt = SHOP_PROMPTS[s.mode ?? ""];
+  const intro = prompt ? html`<p>${prompt}</p>` : "";
+  if (s.mode === "buying") {
+    const buy = s.offers?.[0];
+    return intro + comparisonHtml(view, "Buy", "For sale", buy ? costHtml(buy.cost) : "");
+  }
+  if (s.mode === "crafting") return intro + comparisonHtml(view, "Keep New", "Crafted");
+  const offers = s.offers ?? [];
+  if (!offers.length) return intro + html`<div class="text">${view.text}</div>`;
+  return intro + html`<div class="cards">${raw(offers.map((offer) => {
+    const card = choiceCard(view, offer.choice ?? "", offerBody(offer), !!offer.choice);
+    return offer.cost && !offer.cost.affordable ? card.replace('class="card', 'class="card pricey') : card;
+  }).join(""))}</div>`;
+}
+
 function renderDialog(view: View) {
   const dialog = $("#dialog");
   const s = view.screen;
   let content: string;
   if (view.state === "LOOT_EQUIPMENT" && s.current && s.new) {
-    const deltas = (s.differences ?? []).map((d) => html`
-      <span class="delta ${d.delta > 0 ? "up" : "down"}">${d.delta > 0 ? "+" : ""}${d.delta} ${d.name}</span>`);
-    if (s.average_damage_delta) {
-      const d = s.average_damage_delta;
-      deltas.push(html`<span class="delta ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : ""}${d.toFixed(1)} average damage</span>`);
-    }
-    content = html`<div class="cards">
-      ${raw(choiceCard(view, "Keep Current", itemBody(s.current, "Equipped")))}
-      ${raw(choiceCard(view, "Keep New", itemBody(s.new, "Found")))}
-      </div><p>${raw(deltas.join(" · ") || "No difference in stats.")}${s.damage_type_change ? " · Changes damage type!" : ""}</p>`;
+    content = comparisonHtml(view, "Keep New", "Found");
+  } else if (view.state === "SHOP" && s.offers) {
+    content = shopHtml(view);
+  } else if (view.state === "USE_ITEM" && s.items) {
+    content = html`<p>Use which item?</p><div class="cards">${raw(s.items.map((item, i) =>
+      choiceCard(view, `Use Item #${i + 1}`, html`<h3><img src="${art.icon("items", item.icon)}">${item.name}</h3>
+        <p>${item.description}</p>`)).join(""))}</div>`;
   } else if (view.state === "LEVEL_UP" && s.traits) {
     content = html`<p>Level up! Choose a trait.</p><div class="cards">
       ${raw(s.traits.map((t) => choiceCard(view, t.name, traitBody(t))).join(""))}</div>`;
@@ -302,6 +371,11 @@ function choiceIcon(view: View, choice: Choice): string | null {
   if (trait) return art.icon("traits", trait.icon);
   const skill = s.skills?.find((k) => k.name === label);
   if (skill) return art.icon("skills", skill.icon ?? skill.next?.icon);
+  const offer = s.offers?.find((o) => o.choice === label);
+  if (offer) return offerIcon(offer);
+  if (label === "Buy" || label === "Keep New") {
+    if (s.new) return art.icon("equipment", s.new.icon);
+  }
   const itemNumber = /^Use Item #(\d+)$/.exec(label);
   if (itemNumber && s.items) {
     const item = s.items[Number(itemNumber[1]) - 1];
@@ -394,7 +468,8 @@ function renderTab(c: Character) {
         <small>${t.description}</small></div></div>`).join("") || html`<p class="muted">No traits yet.</p>`;
   } else {
     const items = c.items.map((i) => html`<div class="row">
-      <img class="icon" src="${art.icon("items", i.icon)}"><div class="grow">${i.name}</div></div>`).join("");
+      <img class="icon" src="${art.icon("items", i.icon)}">
+      <div class="grow">${i.name}<small>${i.description}</small></div></div>`).join("");
     const materials = c.materials.map((m) => html`<div class="row">
       <img class="icon framed r${m.rarity}" src="${art.icon("misc", "material")}">
       <div class="grow r${m.rarity}">${m.rarity_name} materials</div><b>${m.count}</b></div>`).join("");

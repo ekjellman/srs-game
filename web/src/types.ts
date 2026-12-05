@@ -26,6 +26,20 @@ export interface Skill {
 
 export interface Trait { name: string; icon: string; level: number; description: string }
 
+export interface Item { name: string; icon: string; description: string }
+
+export interface Cost {
+  gold: number; runes: number; affordable: boolean;
+  materials: { rarity: number; rarity_name: string; count: number }[];
+}
+
+/** Something a shop offers; choice is the label that selects it, if any. */
+export interface Offer {
+  choice: string | null; title: string; description: string;
+  icon: { category: string; key: string } | null;
+  cost: Cost | null; equipment: Equipment | null;
+}
+
 export interface Character {
   name: string; specialization: string | null; level: number;
   exp: number; next_level_exp: number;
@@ -34,7 +48,7 @@ export interface Character {
   stats: Stat[]; equipment: (Equipment | null)[];
   materials: { rarity: number; rarity_name: string; count: number }[];
   traits: Trait[]; skills: Skill[]; effects: Effect[];
-  items: { name: string; icon: string }[];
+  items: Item[];
 }
 
 export interface Monster {
@@ -51,8 +65,9 @@ export interface Quest {
 /** Screen-specific data; which fields are present depends on the state. */
 export interface Screen {
   shop?: string; name?: string; level?: number;
+  mode?: string | null; offers?: Offer[];
   shops?: { shop: string; name: string }[];
-  items?: { name: string; icon: string }[];
+  items?: Item[];
   quest?: Quest | null;
   encounters?: number; rune_level?: number; room?: number; time?: number;
   traits?: Trait[];

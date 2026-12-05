@@ -632,41 +632,33 @@ class TeleportChamber(Room):
   def refresh(self):
     pass
 
+  # Teleports up 1, 2 and 3 levels, with what each costs and leads to.
+  TELEPORTS = ["Minor Teleport", "Teleport", "Major Teleport"]
+  RESULTS = [Room.MINOR_TELEPORT, Room.TELEPORT, Room.MAJOR_TELEPORT]
+
   def get_buttons(self, character):
-    return ["Minor Teleport", "Teleport", "Major Teleport", "Leave Chamber"]
+    return TeleportChamber.TELEPORTS + ["Leave Chamber"]
+
+  def teleport_cost(self, index):
+    """Return (rarity, count) of the materials the given teleport costs."""
+    return (index, self.level + index)
 
   def get_text(self, character):
     pieces = []
-    levels = ["Minor ", "", "Major "]
-    mats = ["common", "uncommon", "rare"]
-    for i in range(3):
-      pieces.append("{}Teleport ({} {} materials): teleport {} levels."
-                    .format(levels[i], self.level + i, mats[i], i+1))
+    for i, name in enumerate(TeleportChamber.TELEPORTS):
+      rarity, count = self.teleport_cost(i)
+      pieces.append("{} ({} {} materials): teleport {} levels."
+                    .format(name, count, RARITY[rarity].lower(), i + 1))
     return nl().join(pieces)
 
   def apply_choice(self, choice_text, logs, character):
-    # TODO: Cleanup
-    if choice_text == "Minor Teleport":
-      if self.level <= character.materials[0]:
-        character.materials[0] -= self.level
-        logs.append("You teleport 1 level.")
-        return (1, Room.MINOR_TELEPORT)
-      else:
-        logs.append("You do not have sufficient materials.")
-        return (0, Room.NO_CHANGE)
-    if choice_text == "Teleport":
-      if self.level + 1 <= character.materials[1]:
-        character.materials[1] -= self.level + 1
-        logs.append("You teleport 2 levels.")
-        return (1, Room.TELEPORT)
-      else:
-        logs.append("You do not have sufficient materials.")
-        return (0, Room.NO_CHANGE)
-    if choice_text == "Major Teleport":
-      if self.level + 2 <= character.materials[2]:
-        character.materials[2] -= self.level + 2
-        logs.append("You teleport 3 levels.")
-        return (1, Room.MAJOR_TELEPORT)
+    if choice_text in TeleportChamber.TELEPORTS:
+      index = TeleportChamber.TELEPORTS.index(choice_text)
+      rarity, count = self.teleport_cost(index)
+      if count <= character.materials[rarity]:
+        character.materials[rarity] -= count
+        logs.append("You teleport {} level{}.".format(index + 1, "s" if index else ""))
+        return (1, TeleportChamber.RESULTS[index])
       else:
         logs.append("You do not have sufficient materials.")
         return (0, Room.NO_CHANGE)
@@ -844,13 +836,16 @@ class Crafthall(Room):
                                                  equip)
     else:
       pieces = []
-      pieces.append("Craft Uncommon: {} gold, {} common mats, {} uncommon mats"
-                   .format(self.level * 10, self.level, self.level))
-      pieces.append("Craft Rare: {} gold, {} common mats, {} rare mats"
-                   .format(self.level * 20, self.level, self.level))
-      pieces.append("Craft Epic: {} gold, {} common mats, {} epic mats"
-                   .format(self.level * 30, self.level, self.level))
+      for rarity in (1, 2, 3):
+        gold, materials = self.craft_cost(rarity)
+        pieces.append("Craft {}: {} gold, {} common mats, {} {} mats".format(
+            RARITY[rarity], gold, materials[0][1], materials[1][1],
+            RARITY[rarity].lower()))
       return nl().join(pieces)
+
+  def craft_cost(self, rarity):
+    """Return (gold, [(rarity, count), ...]) for crafting the given rarity."""
+    return (10 * rarity * self.level, [(0, self.level), (rarity, self.level)])
 
   def get_craft_rarity(self, starting_rarity):
     rarity = starting_rarity
@@ -859,12 +854,12 @@ class Crafthall(Room):
     return min(rarity, 4)
 
   def handle_craft(self, rarity, logs, character):
-    if (character.materials[0] >= self.level and
-        character.materials[rarity] >= self.level and
-        character.can_afford(10 * rarity * self.level)):
-      character.materials[0] -= self.level
-      character.materials[rarity] -= self.level
-      character.spend_gold(10 * rarity * self.level, logs)
+    gold, materials = self.craft_cost(rarity)
+    if (all(character.materials[r] >= count for r, count in materials) and
+        character.can_afford(gold)):
+      for r, count in materials:
+        character.materials[r] -= count
+      character.spend_gold(gold, logs)
       rarity = self.get_craft_rarity(rarity)
       self.crafting = True
       level = int(self.level + max(0, self.game.rng.gauss(0, 1)))

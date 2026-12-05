@@ -24,6 +24,8 @@ class Item(object):
     return self.info["value"]
   def get_item_level(self):
     return self.info["item_level"]
+  def get_description(self):
+    return ""
 
 class HealthPotion(Item):
   HP_POTIONS = {"Minor": {"value": 100, "level": 1, "effect": 200},
@@ -39,6 +41,8 @@ class HealthPotion(Item):
     level = self.HP_POTIONS[rank]["level"]
     self.info = {"name": name, "value": value, "item_level": level}
 
+  def get_description(self):
+    return "Restore {} HP.".format(self.HP_POTIONS[self.rank]["effect"])
   def apply(self, character, monster, logs):
     hp_gained = character.restore_hp(self.HP_POTIONS[self.rank]["effect"])
     logs.append("You restored {} HP.".format(hp_gained))
@@ -56,6 +60,8 @@ class MagicPotion(Item):
     level = self.SP_POTIONS[rank]["level"]
     self.info = {"name": name, "value": value, "item_level": level}
 
+  def get_description(self):
+    return "Restore {} SP.".format(self.SP_POTIONS[self.rank]["effect"])
   def apply(self, character, monster, logs):
     sp_gained = character.restore_sp(self.SP_POTIONS[self.rank]["effect"])
     logs.append("You restored {} SP.".format(sp_gained))
@@ -67,6 +73,8 @@ class InnFood(Item):
                  "value": 0,
                  "item_level": 1}
 
+  def get_description(self):
+    return "Become Well Fed. Not usable in combat."
   def apply(self, character, monster, logs):
     if monster:
       logs.append("You cannot eat the Inn-made Bento in combat.")
@@ -100,6 +108,8 @@ class EffectPotion(Item):
     self.buff_name = last(name.split(' ')) # Example: "Minor Surge" class gives "Surge" buff
     self.info = {"name": pot_name, "value": value, "item_level": level}
 
+  def get_description(self):
+    return "Gain the {} buff for {} time units.".format(self.buff_name, self.effect.duration)
   def apply(self, character, monster, logs):
     character.add_buff(self.effect)
     logs.append("You have gained the {} buff.".format(self.buff_name))
@@ -113,6 +123,8 @@ class RareCandy(Item):
     self.info = {"name": "Rare Candy",
                  "value": 50,
                  "item_level": 1}
+  def get_description(self):
+    return "Gain a level."
   def apply(self, character, monster, logs):  # monsters don't get items
     # NB: This item does not trigger level up routines in game_state.
     #     Whatever calls this is responsible for that.
@@ -127,6 +139,8 @@ class TeleportStone(Item):
     self.info = {"name": "Teleport Stone",
                  "value": 70,
                  "item_level": 1}
+  def get_description(self):
+    return "Climb one level of the tower."
   def apply(self, character, monster, logs):
     # NB: This item does not trigger tower climbing routines in game_state.
     pass
@@ -139,6 +153,10 @@ class StatStone(Item):
     self.info = {"name": "{} Stone".format(self.stone_type),
                  "value": 100,
                  "item_level": 1}
+  def get_description(self):
+    if self.stone_type == "Rainbow":
+      return "Gain 2-4 of every stat."
+    return "Gain 8-12 {}.".format(self.stone_type)
   def apply(self, character, monster, logs):
     if self.stone_type == "Rainbow":
       for stat in character.stats:
@@ -158,6 +176,8 @@ class MaterialPack(Item):
     self.info = {"name": "{} Materials Pack".format(RARITY[self.material_type]),
                  "value": value,
                  "item_level": 1}
+  def get_description(self):
+    return "40 materials, mostly {} or better.".format(RARITY[self.material_type])
   def apply(self, character, monster, logs):
     counts = [0] * 5 # __:opov
     for i in range(40):
@@ -180,6 +200,10 @@ class Tome(Item):
     self.info = {"name": "{} Tome".format(self.tome_type),
                  "value": value,
                  "item_level": 1}
+  def get_description(self):
+    if self.tome_type == "Rainbow":
+      return "May improve each trait."
+    return "Gain 1-3 levels of {}.".format(self.tome_type)
   def apply(self, character, monster, logs):
     if self.tome_type == "Rainbow":
       for trait in TRAITS.keys():
@@ -199,6 +223,8 @@ class CorruptedRune(Item):
     self.info = {"name": "Corrupted Rune",
                  "value": 150,
                  "item_level": 1}
+  def get_description(self):
+    return "Purify it at a temple."
   def apply(self, character, monster, logs):
     character.runes += 1
 
@@ -211,6 +237,8 @@ class GoldSack(Item):
     self.info = {"name": "{} Sack of Gold".format(self.SIZES[self.size]),
                  "value": value,
                  "item_level": 1}
+  def get_description(self):
+    return "About {} gold.".format(2500 * (2**self.size))
   def apply(self, character, monster, logs):
     gold = 2500 * (2**self.size)
     gold *= self.game.rng.gauss(1, .05)
@@ -223,6 +251,8 @@ class HPStone(Item):
     self.info = {"name": "HP Stone",
                  "value": 75,
                  "item_level": 1}
+  def get_description(self):
+    return "Raise maximum HP by 50."
   def apply(self, character, monster, logs):
     character.base_hp += 50
     character.recalculate_maxes()
@@ -234,6 +264,8 @@ class SPStone(Item):
     self.info = {"name": "SP Stone",
                  "value": 150,
                  "item_level": 1}
+  def get_description(self):
+    return "Raise maximum SP by 30."
   def apply(self, character, monster, logs):
     character.base_sp += 30
     character.recalculate_maxes()
@@ -245,6 +277,8 @@ class SacrificialJizo(Item):
     self.info = {"name": "Sacrificial 地蔵",
                  "value": 100,
                  "item_level": 1}
+  def get_description(self):
+    return "Revives you at full HP when you would die."
   def apply(self, character, monster, logs):
     character.add_buff(effect.Substitute())
     logs.append("The sacrificial 地蔵 will trade its spirit for yours")
